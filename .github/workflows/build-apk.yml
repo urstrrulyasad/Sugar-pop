@@ -71,15 +71,31 @@ jobs:
       - name: Reset Gradle daemon before unit tests
         run: gradle --stop
 
+      - name: Cache Robolectric SDK artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-sdk-4.16.1-api36
+
       - name: Run Unit & Robolectric Tests
         env:
-          JAVA_TOOL_OPTIONS: "-Djava.awt.headless=true"
-        run: >
-          gradle :app:testDebugUnitTest
-          -Dorg.gradle.parallel=false
-          --max-workers=1
-          -Dkotlin.compiler.execution.strategy=daemon
-          "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
+          JAVA_TOOL_OPTIONS: "-Djava.awt.headless=true -Djava.net.preferIPv4Stack=true"
+        run: |
+          for attempt in 1 2 3; do
+            echo "Running unit & Robolectric tests (attempt $attempt/3)..."
+            if gradle :app:testDebugUnitTest \
+              -Dorg.gradle.parallel=false \
+              --max-workers=1 \
+              -Dkotlin.compiler.execution.strategy=daemon \
+              "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8 -Djava.awt.headless=true -Djava.net.preferIPv4Stack=true"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Test run failed; retrying after 5s in case of transient Robolectric Maven fetch error..."
+              sleep 5
+            fi
+          done
+          exit 1
 
       - name: Prepare & Verify Debug APK file
         run: |

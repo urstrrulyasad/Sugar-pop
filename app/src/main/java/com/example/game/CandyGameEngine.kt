@@ -475,7 +475,7 @@ object CandyGameEngine {
         grantMagicBall: Boolean = false
     ): List<List<CandyCell>> {
         val types = CandyType.entries
-        repeat(20) {
+        repeat(60) {
             val flat = board.flatten().shuffled().toMutableList()
             val candidate = List(BOARD_SIZE) { r ->
                 List(BOARD_SIZE) { c ->
@@ -493,6 +493,7 @@ object CandyGameEngine {
                 }
             }
         }
+        val existingSpecials = board.flatten().filter { it.special != CandySpecial.NONE }
         val fallback = MutableList(BOARD_SIZE) { r ->
             MutableList(BOARD_SIZE) { c ->
                 CandyCell(nextId(), types[(r * 2 + c) % types.size])
@@ -502,6 +503,20 @@ object CandyGameEngine {
         fallback[0][1] = CandyCell(nextId(), CandyType.BLUEBERRY)
         fallback[0][2] = CandyCell(nextId(), CandyType.STRAWBERRY)
         fallback[0][3] = CandyCell(nextId(), CandyType.STRAWBERRY)
+        var slotIdx = 0
+        for (specialCell in existingSpecials) {
+            while (slotIdx < BOARD_SIZE * BOARD_SIZE) {
+                val rr = slotIdx / BOARD_SIZE
+                val cc = slotIdx % BOARD_SIZE
+                slotIdx++
+                if (rr == 0 && cc in 0..3) continue
+                fallback[rr][cc] = fallback[rr][cc].copy(
+                    id = specialCell.id,
+                    special = specialCell.special
+                )
+                break
+            }
+        }
         val fallbackImmutable = fallback.map { it.toList() }
         return if (grantMagicBall) injectUniversalMagicBall(fallbackImmutable) else fallbackImmutable
     }
