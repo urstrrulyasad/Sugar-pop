@@ -470,7 +470,10 @@ object CandyGameEngine {
         return false
     }
 
-    fun shuffleBoard(board: List<List<CandyCell>>): List<List<CandyCell>> {
+    fun shuffleBoard(
+        board: List<List<CandyCell>>,
+        grantMagicBall: Boolean = false
+    ): List<List<CandyCell>> {
         val types = CandyType.entries
         repeat(20) {
             val flat = board.flatten().shuffled().toMutableList()
@@ -479,8 +482,15 @@ object CandyGameEngine {
                     flat[r * BOARD_SIZE + c]
                 }
             }
-            if (findMatchRuns(candidate).isEmpty() && hasValidMove(candidate)) {
-                return candidate
+            if (findMatchRuns(candidate).isEmpty()) {
+                val finalCandidate = if (grantMagicBall) {
+                    injectUniversalMagicBall(candidate)
+                } else {
+                    candidate
+                }
+                if (hasValidMove(finalCandidate)) {
+                    return finalCandidate
+                }
             }
         }
         val fallback = MutableList(BOARD_SIZE) { r ->
@@ -492,7 +502,36 @@ object CandyGameEngine {
         fallback[0][1] = CandyCell(nextId(), CandyType.BLUEBERRY)
         fallback[0][2] = CandyCell(nextId(), CandyType.STRAWBERRY)
         fallback[0][3] = CandyCell(nextId(), CandyType.STRAWBERRY)
-        return fallback.map { it.toList() }
+        val fallbackImmutable = fallback.map { it.toList() }
+        return if (grantMagicBall) injectUniversalMagicBall(fallbackImmutable) else fallbackImmutable
+    }
+
+    private fun injectUniversalMagicBall(board: List<List<CandyCell>>): List<List<CandyCell>> {
+        val regularCandidates = mutableListOf<GridPos>()
+        val nonBombCandidates = mutableListOf<GridPos>()
+        for (r in 0 until BOARD_SIZE) {
+            for (c in 0 until BOARD_SIZE) {
+                val special = board[r][c].special
+                if (special == CandySpecial.NONE) {
+                    regularCandidates += GridPos(r, c)
+                }
+                if (special != CandySpecial.COLOR_BOMB) {
+                    nonBombCandidates += GridPos(r, c)
+                }
+            }
+        }
+        val pool = when {
+            regularCandidates.isNotEmpty() -> {
+                val centerPreferred = regularCandidates.filter { it.row in 1..6 && it.col in 1..6 }
+                centerPreferred.ifEmpty { regularCandidates }
+            }
+            nonBombCandidates.isNotEmpty() -> nonBombCandidates
+            else -> return board
+        }
+        val chosen = pool[Random.nextInt(pool.size)]
+        val mutable = board.map { it.toMutableList() }
+        mutable[chosen.row][chosen.col] = mutable[chosen.row][chosen.col].copy(special = CandySpecial.COLOR_BOMB)
+        return mutable.map { it.toList() }
     }
 
     private data class MatchRun(

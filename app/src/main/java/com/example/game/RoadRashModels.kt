@@ -21,6 +21,11 @@ enum class RoadAttackSide {
     RIGHT
 }
 
+enum class RoadAttackStyle {
+    PUNCH,
+    KICK
+}
+
 enum class RoadPropKind {
     TRAFFIC_SEDAN,
     TRAFFIC_TRUCK,
@@ -89,7 +94,9 @@ data class RoadRashInput(
     val brake: Boolean = false,
     val nitro: Boolean = false,
     val punchLeftJustPressed: Boolean = false,
-    val kickRightJustPressed: Boolean = false
+    val kickRightJustPressed: Boolean = false,
+    val punchRightJustPressed: Boolean = false,
+    val kickLeftJustPressed: Boolean = false
 )
 
 data class RoadRashWorldState(
@@ -106,6 +113,7 @@ data class RoadRashWorldState(
     val wobbleTimer: Float = 0f,
     val crashTimer: Float = 0f,
     val attackSide: RoadAttackSide = RoadAttackSide.NONE,
+    val attackStyle: RoadAttackStyle = RoadAttackStyle.PUNCH,
     val attackTimer: Float = 0f,
     val attackHitDealt: Boolean = false,
     val timeLeftSec: Float = 65f,

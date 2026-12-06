@@ -139,7 +139,7 @@ fun AdFreeSubscriptionDialog(
                 ) {
                     BenefitRow("Zero banner & full-screen ads in Private Vault")
                     BenefitRow("Unlimited Candy Hammer in Match-3")
-                    BenefitRow("Unlimited Candy Shuffle in Match-3")
+                    BenefitRow("Unlimited Shuffle + Universal Magic Ball each shuffle")
                     BenefitRow("30-day access via UPI or Google Play")
                 }
 

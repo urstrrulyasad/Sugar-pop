@@ -209,6 +209,24 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun candyGameEngine_shuffleGrantsUniversalMagicBallEachTimeWhenEnabled() {
+        val base = alternatingBoard().map { it.toList() }
+        assertEquals(0, base.flatten().count { it.special == CandySpecial.COLOR_BOMB })
+
+        val freeShuffle = CandyGameEngine.shuffleBoard(base, grantMagicBall = false)
+        assertEquals(0, freeShuffle.flatten().count { it.special == CandySpecial.COLOR_BOMB })
+        assertTrue(CandyGameEngine.hasValidMove(freeShuffle))
+
+        val firstMagicShuffle = CandyGameEngine.shuffleBoard(base, grantMagicBall = true)
+        assertEquals(1, firstMagicShuffle.flatten().count { it.special == CandySpecial.COLOR_BOMB })
+        assertTrue(CandyGameEngine.hasValidMove(firstMagicShuffle))
+
+        val secondMagicShuffle = CandyGameEngine.shuffleBoard(firstMagicShuffle, grantMagicBall = true)
+        assertEquals(2, secondMagicShuffle.flatten().count { it.special == CandySpecial.COLOR_BOMB })
+        assertTrue(CandyGameEngine.hasValidMove(secondMagicShuffle))
+    }
+
+    @Test
     fun roadRashEngine_combatKnockoutAndEveryFifthLevelIsHard() {
         for (lvl in 1..15) {
             val stage = RoadRashEngine.stageForLevel(lvl)
@@ -236,9 +254,19 @@ class ExampleUnitTest {
             RoadRashInput(kickRightJustPressed = true),
             0.016f
         )
+        assertEquals(com.example.game.RoadAttackSide.RIGHT, afterKick.attackSide)
+        assertEquals(com.example.game.RoadAttackStyle.KICK, afterKick.attackStyle)
         assertEquals(1, afterKick.knockouts)
         assertTrue(afterKick.score >= ready.score + 600)
         assertTrue(afterKick.rivals.first().crashTimer > 0f)
+
+        val punchLeft = RoadRashEngine.step(
+            ready,
+            RoadRashInput(punchLeftJustPressed = true),
+            0.016f
+        )
+        assertEquals(com.example.game.RoadAttackSide.LEFT, punchLeft.attackSide)
+        assertEquals(com.example.game.RoadAttackStyle.PUNCH, punchLeft.attackStyle)
     }
 
     @Test

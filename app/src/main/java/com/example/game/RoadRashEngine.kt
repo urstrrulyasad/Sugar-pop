@@ -186,6 +186,7 @@ object RoadRashEngine {
         var crashTimer = (state.crashTimer - dt).coerceAtLeast(0f)
         var wobbleTimer = (state.wobbleTimer - dt).coerceAtLeast(0f)
         var attackSide = state.attackSide
+        var attackStyle = state.attackStyle
         var attackTimer = (state.attackTimer - dt).coerceAtLeast(0f)
         var attackHitDealt = state.attackHitDealt
         if (attackTimer <= 0f) {
@@ -203,16 +204,33 @@ object RoadRashEngine {
         // Time countdown
         val timeLeft = (state.timeLeftSec - dt).coerceAtLeast(0f)
 
-        // Attack triggers
+        // Attack triggers (Punch & Kick on either side)
         if (crashTimer <= 0f && attackTimer <= 0f) {
-            if (input.punchLeftJustPressed) {
-                attackSide = RoadAttackSide.LEFT
-                attackTimer = ATTACK_DURATION_SEC
-                attackHitDealt = false
-            } else if (input.kickRightJustPressed) {
-                attackSide = RoadAttackSide.RIGHT
-                attackTimer = ATTACK_DURATION_SEC
-                attackHitDealt = false
+            when {
+                input.punchLeftJustPressed -> {
+                    attackSide = RoadAttackSide.LEFT
+                    attackStyle = RoadAttackStyle.PUNCH
+                    attackTimer = ATTACK_DURATION_SEC
+                    attackHitDealt = false
+                }
+                input.kickLeftJustPressed -> {
+                    attackSide = RoadAttackSide.LEFT
+                    attackStyle = RoadAttackStyle.KICK
+                    attackTimer = ATTACK_DURATION_SEC
+                    attackHitDealt = false
+                }
+                input.kickRightJustPressed -> {
+                    attackSide = RoadAttackSide.RIGHT
+                    attackStyle = RoadAttackStyle.KICK
+                    attackTimer = ATTACK_DURATION_SEC
+                    attackHitDealt = false
+                }
+                input.punchRightJustPressed -> {
+                    attackSide = RoadAttackSide.RIGHT
+                    attackStyle = RoadAttackStyle.PUNCH
+                    attackTimer = ATTACK_DURATION_SEC
+                    attackHitDealt = false
+                }
             }
         }
 
@@ -452,6 +470,7 @@ object RoadRashEngine {
             wobbleTimer = wobbleTimer,
             crashTimer = crashTimer,
             attackSide = attackSide,
+            attackStyle = attackStyle,
             attackTimer = attackTimer,
             attackHitDealt = attackHitDealt,
             timeLeftSec = timeLeft,

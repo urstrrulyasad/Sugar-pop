@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -133,7 +132,11 @@ fun RoadRashGameContent(
     var brakeHeld by remember { mutableStateOf(false) }
     var nitroHeld by remember { mutableStateOf(false) }
     var punchLeftQueued by remember { mutableStateOf(false) }
+    var kickLeftQueued by remember { mutableStateOf(false) }
+    var punchRightQueued by remember { mutableStateOf(false) }
     var kickRightQueued by remember { mutableStateOf(false) }
+    var alternateLeftStyle by remember { mutableStateOf(false) }
+    var alternateRightStyle by remember { mutableStateOf(false) }
 
     val scratch = remember { RoadRashRenderScratch() }
     var canvasTick by remember { mutableLongStateOf(0L) }
@@ -150,6 +153,8 @@ fun RoadRashGameContent(
         brakeHeld = false
         nitroHeld = false
         punchLeftQueued = false
+        kickLeftQueued = false
+        punchRightQueued = false
         kickRightQueued = false
     }
 
@@ -179,9 +184,13 @@ fun RoadRashGameContent(
                         brake = brakeHeld,
                         nitro = nitroHeld,
                         punchLeftJustPressed = punchLeftQueued,
-                        kickRightJustPressed = kickRightQueued
+                        kickRightJustPressed = kickRightQueued,
+                        punchRightJustPressed = punchRightQueued,
+                        kickLeftJustPressed = kickLeftQueued
                     )
                     punchLeftQueued = false
+                    kickLeftQueued = false
+                    punchRightQueued = false
                     kickRightQueued = false
 
                     val next = RoadRashEngine.step(cur, input, dt)
@@ -228,10 +237,10 @@ fun RoadRashGameContent(
             },
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Race Telemetry HUD
+        // Compact Top Race Header (Dash gauges live inside the bottom of the 2.5D Viewport!)
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = if (hud.isHard) Color(0xFF3E1025).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.09f),
+            color = if (hud.isHard) Color(0xFF3E1025).copy(alpha = 0.80f) else Color.White.copy(alpha = 0.09f),
             modifier = Modifier
                 .fillMaxWidth()
                 .border(
@@ -288,6 +297,12 @@ fun RoadRashGameContent(
                             color = if (hud.rank <= hud.targetRank) Color(0xFF69F0AE) else Color.White,
                             fontWeight = FontWeight.Bold
                         )
+                        Text(
+                            text = "KOs ${hud.knockouts}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = RoadGold,
+                            fontWeight = FontWeight.Bold
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Timer, null, tint = Color.White, modifier = Modifier.size(14.dp))
                             Text(
@@ -298,50 +313,6 @@ fun RoadRashGameContent(
                             )
                         }
                     }
-                }
-
-                // Speedometer, HP, Nitro, Progress
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "${hud.speedKmh} KM/H",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = RoadCyan,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("BIKE HP", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
-                        LinearProgressIndicator(
-                            progress = { hud.hpFraction },
-                            color = if (hud.hpFraction < 0.3f) Color(0xFFFF5252) else Color(0xFF4ADE80),
-                            trackColor = Color.White.copy(alpha = 0.14f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(50))
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("NITRO", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
-                        LinearProgressIndicator(
-                            progress = { hud.nitroFraction },
-                            color = RoadCyan,
-                            trackColor = Color.White.copy(alpha = 0.14f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(50))
-                        )
-                    }
-                    Text(
-                        text = "KOs ${hud.knockouts}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = RoadGold,
-                        fontWeight = FontWeight.Bold
-                    )
                 }
 
                 LinearProgressIndicator(
@@ -356,13 +327,13 @@ fun RoadRashGameContent(
             }
         }
 
-        // 2.5D Road Canvas Viewport (with direct swipe-to-steer!)
+        // 2.5D Road Canvas Viewport (with direct swipe-to-steer + Twin-Dial Cockpit!)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
-                .border(2.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(22.dp))
+                .border(2.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(22.dp))
                 .testTag("roadrash_game_canvas")
         ) {
             Canvas(
@@ -438,87 +409,118 @@ fun RoadRashGameContent(
             }
         }
 
-        // Ergonomic Controls Bar: Steer + Combat Strikes + Brake/Nitro
+        // Ergonomic Two-Thumb Arcade Deck: Left D-Pad Steer | Right Combat Strikes + Throttle/Brake
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HoldControlButton(
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HoldSteerPad(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     label = "LEFT",
                     accent = Color.White,
                     testTag = "roadrash_left_btn",
+                    modifier = Modifier.weight(1f),
                     onHoldChanged = { steerLeftHeld = it }
                 )
-                HoldControlButton(
+                HoldSteerPad(
                     icon = Icons.AutoMirrored.Rounded.ArrowForward,
                     label = "RIGHT",
                     accent = Color.White,
                     testTag = "roadrash_right_btn",
+                    modifier = Modifier.weight(1f),
                     onHoldChanged = { steerRightHeld = it }
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StrikeButton(
-                    label = "PUNCH ◀",
-                    accent = RoadGold,
-                    testTag = "roadrash_punch_btn",
-                    onTrigger = {
-                        punchLeftQueued = true
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                )
-                StrikeButton(
-                    label = "KICK ▶",
-                    accent = RoadPink,
-                    testTag = "roadrash_kick_btn",
-                    onTrigger = {
-                        kickRightQueued = true
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                )
-            }
+            Column(
+                modifier = Modifier.weight(1.3f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StrikeButton(
+                        label = "◀ HIT",
+                        accent = RoadGold,
+                        testTag = "roadrash_punch_btn",
+                        modifier = Modifier.weight(1f),
+                        onTrigger = {
+                            if (alternateLeftStyle) {
+                                kickLeftQueued = true
+                            } else {
+                                punchLeftQueued = true
+                            }
+                            alternateLeftStyle = !alternateLeftStyle
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    )
+                    StrikeButton(
+                        label = "HIT ▶",
+                        accent = RoadPink,
+                        testTag = "roadrash_kick_btn",
+                        modifier = Modifier.weight(1f),
+                        onTrigger = {
+                            if (alternateRightStyle) {
+                                punchRightQueued = true
+                            } else {
+                                kickRightQueued = true
+                            }
+                            alternateRightStyle = !alternateRightStyle
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    )
+                }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HoldControlButton(
-                    icon = Icons.Rounded.FlashOn,
-                    label = "BRAKE",
-                    accent = Color(0xFFFF7043),
-                    testTag = "roadrash_brake_btn",
-                    onHoldChanged = { brakeHeld = it }
-                )
-                HoldControlButton(
-                    icon = Icons.Rounded.Bolt,
-                    label = "NITRO",
-                    accent = RoadCyan,
-                    testTag = "roadrash_nitro_btn",
-                    onHoldChanged = { nitroHeld = it }
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HoldActionPad(
+                        icon = Icons.Rounded.FlashOn,
+                        label = "BRAKE",
+                        accent = Color(0xFFFF7043),
+                        testTag = "roadrash_brake_btn",
+                        modifier = Modifier.weight(1f),
+                        onHoldChanged = { brakeHeld = it }
+                    )
+                    HoldActionPad(
+                        icon = Icons.Rounded.Bolt,
+                        label = "NITRO",
+                        accent = RoadCyan,
+                        testTag = "roadrash_nitro_btn",
+                        modifier = Modifier.weight(1f),
+                        onHoldChanged = { nitroHeld = it }
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HoldControlButton(
+private fun HoldSteerPad(
     icon: ImageVector,
     label: String,
     accent: Color,
     testTag: String,
+    modifier: Modifier = Modifier,
     onHoldChanged: (Boolean) -> Unit
 ) {
     var pressed by remember { mutableStateOf(false) }
     Surface(
-        shape = CircleShape,
-        color = if (pressed) accent.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.13f),
-        modifier = Modifier
-            .size(54.dp)
-            .border(1.5.dp, accent.copy(alpha = if (pressed) 1f else 0.45f), CircleShape)
+        shape = RoundedCornerShape(18.dp),
+        color = if (pressed) accent.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.12f),
+        modifier = modifier
+            .height(94.dp)
+            .border(1.5.dp, accent.copy(alpha = if (pressed) 1f else 0.42f), RoundedCornerShape(18.dp))
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -538,12 +540,62 @@ private fun HoldControlButton(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun HoldActionPad(
+    icon: ImageVector,
+    label: String,
+    accent: Color,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onHoldChanged: (Boolean) -> Unit
+) {
+    var pressed by remember { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (pressed) accent.copy(alpha = 0.36f) else accent.copy(alpha = 0.14f),
+        modifier = modifier
+            .height(44.dp)
+            .border(1.5.dp, accent.copy(alpha = if (pressed) 1f else 0.55f), RoundedCornerShape(14.dp))
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val isDown = event.changes.any { it.pressed }
+                        if (isDown != pressed) {
+                            pressed = isDown
+                            onHoldChanged(isDown)
+                        }
+                    }
+                }
+            }
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.size(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
             )
         }
     }
@@ -554,28 +606,31 @@ private fun StrikeButton(
     label: String,
     accent: Color,
     testTag: String,
+    modifier: Modifier = Modifier,
     onTrigger: () -> Unit
 ) {
     Surface(
         onClick = onTrigger,
         shape = RoundedCornerShape(14.dp),
-        color = accent.copy(alpha = 0.22f),
-        modifier = Modifier
-            .height(52.dp)
-            .border(1.5.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+        color = accent.copy(alpha = 0.24f),
+        modifier = modifier
+            .height(44.dp)
+            .border(1.5.dp, accent.copy(alpha = 0.78f), RoundedCornerShape(14.dp))
             .testTag(testTag)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.Rounded.SportsMma, contentDescription = label, tint = accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.size(4.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
-                fontWeight = FontWeight.ExtraBold
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
             )
         }
     }

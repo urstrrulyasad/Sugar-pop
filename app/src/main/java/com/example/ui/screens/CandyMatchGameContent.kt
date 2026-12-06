@@ -518,8 +518,8 @@ fun CandyMatchGameContent(
             working = runCascadeAndWrappedPulses(working, pendingPulses)
 
             if (!CandyGameEngine.hasValidMove(working)) {
-                comboBanner = "SHUFFLING..."
-                board = CandyGameEngine.shuffleBoard(working)
+                comboBanner = if (isPremiumUnlocked) "MAGIC BALL SHUFFLE!" else "SHUFFLING..."
+                board = CandyGameEngine.shuffleBoard(working, grantMagicBall = isPremiumUnlocked)
             }
 
             persistProgressAfterTurn()
@@ -548,8 +548,8 @@ fun CandyMatchGameContent(
                 delay(205L)
                 working = runCascadeAndWrappedPulses(working, step.pendingWrappedPulses)
                 if (!CandyGameEngine.hasValidMove(working)) {
-                    comboBanner = "SHUFFLING..."
-                    board = CandyGameEngine.shuffleBoard(working)
+                    comboBanner = if (isPremiumUnlocked) "MAGIC BALL SHUFFLE!" else "SHUFFLING..."
+                    board = CandyGameEngine.shuffleBoard(working, grantMagicBall = isPremiumUnlocked)
                 }
                 persistProgressAfterTurn()
                 isAnimating = false
@@ -990,12 +990,51 @@ fun CandyMatchGameContent(
             }
             Surface(
                 onClick = {
-                    if (!isAnimating) {
-                        if (isPremiumUnlocked) {
-                            board = CandyGameEngine.shuffleBoard(board)
-                        } else if (shufflesLeft > 0) {
-                            shufflesLeft--
-                            board = CandyGameEngine.shuffleBoard(board)
+                    if (!isAnimating && !levelWon && !levelLost) {
+                        if (isPremiumUnlocked || shufflesLeft > 0) {
+                            selectedPos = null
+                            isHammerArmed = false
+                            val prevBombIds = board.flatten()
+                                .filter { it.special == CandySpecial.COLOR_BOMB }
+                                .map { it.id }
+                                .toSet()
+                            if (!isPremiumUnlocked) {
+                                shufflesLeft--
+                            }
+                            val shuffled = CandyGameEngine.shuffleBoard(
+                                board,
+                                grantMagicBall = isPremiumUnlocked
+                            )
+                            board = shuffled
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (isPremiumUnlocked) {
+                                comboBanner = "MAGIC BALL SHUFFLED!"
+                                for (r in 0 until CandyGameEngine.BOARD_SIZE) {
+                                    for (c in 0 until CandyGameEngine.BOARD_SIZE) {
+                                        val cell = shuffled[r][c]
+                                        if (cell.special == CandySpecial.COLOR_BOMB && cell.id !in prevBombIds) {
+                                            shockwaves.add(CandyShockwave(r + 0.5f, c + 0.5f, CandyGold))
+                                            val palette = listOf(CandyGold, CandyPink, CandyCyan, Color.White)
+                                            for (k in 0 until 12) {
+                                                val angle = (k * 30.0) * (PI / 180.0)
+                                                val spd = 3.2f + (k % 3) * 0.9f
+                                                burstParticles.add(
+                                                    CandyBurstParticle(
+                                                        row = r + 0.5f,
+                                                        col = c + 0.5f,
+                                                        vRow = (sin(angle) * spd).toFloat() - 1.2f,
+                                                        vCol = (cos(angle) * spd).toFloat(),
+                                                        life = 0.55f,
+                                                        maxLife = 0.55f,
+                                                        color = palette[k % palette.size],
+                                                        radiusFactor = 0.12f
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         } else {
                             onOpenPremiumOffer()
                         }

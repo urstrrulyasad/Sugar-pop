@@ -359,15 +359,16 @@ fun SugarArcadeScreen(
                                 "• Every 5th level is a HARD challenge!\n\n" +
                                 "Pro Tip: Long-press the \"Sugar Pop\" badge to open your Private Vault."
                         ArcadeGameMode.MATCH3 ->
-                            "• Match 3 candies to pop, Match 4 for Striped, T/L-shape for Wrapped (pops twice!), and Match 5 for Color Bomb.\n" +
-                                "• Swap any two special candies together (Striped+Wrapped, Color Bomb+Striped, Wrapped+Wrapped, etc.) for mega blasts!\n" +
+                            "• Match 3 candies to pop, Match 4 for Striped, T/L-shape for Wrapped (pops twice!), and Match 5 for Universal Magic Ball.\n" +
+                                "• Swap any two special candies together (Striped+Wrapped, Magic Ball+Striped, Wrapped+Wrapped, etc.) for mega blasts!\n" +
+                                "• Premium Pass & Debug builds spawn a Universal Magic Ball on every shuffle.\n" +
                                 "• Any unused moves carry forward into your next level.\n" +
                                 "• Every 5th level is a HARD level.\n\n" +
                                 "Pro Tip: Long-press the \"Sugar Pop\" badge to open your Private Vault."
                         ArcadeGameMode.BIKE_RACE ->
-                            "• Steer by dragging directly on the highway or holding LEFT / RIGHT.\n" +
-                                "• Tap PUNCH ◀ or KICK ▶ when alongside rival bikers to knock them out for +600 pts & extra Nitro!\n" +
-                                "• Hold NITRO (⚡) for blistering 2.5D wheelie speed & dodge cars, trucks, and oil slicks.\n" +
+                            "• Steer by dragging directly on the highway or holding LEFT / RIGHT pads.\n" +
+                                "• Tap ◀ HIT or HIT ▶ when alongside rival bikers to throw punches & side-kicks for +600 KO points & Nitro!\n" +
+                                "• Hold NITRO (⚡) for 280+ km/h wheelies & watch your twin cockpit dials and Rival HP meter.\n" +
                                 "• Every 5th race is a HARD championship!\n\n" +
                                 "Pro Tip: Long-press the \"Sugar Pop\" badge to open your Private Vault."
                     }
