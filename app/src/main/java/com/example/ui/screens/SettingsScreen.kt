@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.ScreenshotMonitor
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -53,8 +55,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.monetization.BillingUiState
 import com.example.ui.VaultUiState
 import com.example.ui.theme.ThemeMode
 import com.example.util.formatFileSize
@@ -72,7 +76,10 @@ fun SettingsScreen(
     onDefaultSpeedChanged: (Float) -> Unit,
     onExportBackup: () -> Unit,
     onRestoreBackup: () -> Unit,
-    onWipeVault: () -> Unit
+    onWipeVault: () -> Unit,
+    billingState: BillingUiState = BillingUiState(),
+    onOpenAdFreeOffer: () -> Unit = {},
+    onRestoreAdFreePurchases: () -> Unit = {}
 ) {
     var showWipeConfirm by remember { mutableStateOf(false) }
     val settings = uiState.securitySettings
@@ -128,6 +135,78 @@ fun SettingsScreen(
                         Icon(Icons.Rounded.Lock, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text("Lock")
+                    }
+                }
+            }
+
+            // Ad-Free Monthly Subscription Card (Release APK only)
+            if (uiState.isMonetizationEnabled) {
+                SectionHeader("Premium Pass (₹50 / month)")
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_adfree_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WorkspacePremium,
+                                contentDescription = null,
+                                tint = if (uiState.isAdFreeSubscribed) Color(0xFF4ADE80) else MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (uiState.isAdFreeSubscribed) {
+                                        "Premium Vault Pass Active"
+                                    } else {
+                                        "Go Ad-Free & Unlimited Boosters · ${billingState.formattedPrice}"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (uiState.isAdFreeSubscribed) {
+                                        "All vault ads are turned off, and Candy Match-3 Hammer & Shuffle are unlimited."
+                                    } else {
+                                        "Pay ₹50/mo via UPI (9423235708@upi) or Google Play to remove vault ads and unlock Unlimited Hammer & Shuffle."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = onOpenAdFreeOffer,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_adfree_subscribe_btn")
+                            ) {
+                                Text(
+                                    if (uiState.isAdFreeSubscribed) "Manage Pass"
+                                    else "Go Pro · ₹50/mo"
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onRestoreAdFreePurchases,
+                                modifier = Modifier.testTag("settings_restore_sub_btn")
+                            ) {
+                                Text("Restore")
+                            }
+                        }
                     }
                 }
             }

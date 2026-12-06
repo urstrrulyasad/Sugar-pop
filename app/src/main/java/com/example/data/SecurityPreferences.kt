@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.ThemeMode
@@ -22,7 +23,8 @@ private val Context.securityDataStore: DataStore<Preferences> by preferencesData
 
 enum class ArcadeGameMode(val label: String) {
     PLATFORMER("2.5D Run"),
-    MATCH3("Match-3")
+    MATCH3("Match-3"),
+    BIKE_RACE("Road Rush")
 }
 
 data class VaultSecuritySettings(
@@ -34,10 +36,18 @@ data class VaultSecuritySettings(
     val defaultPlaybackSpeed: Float = 1.0f,
     val candyHighScore: Int = 0,
     val candyLevel: Int = 1,
+    val candyCarriedMoves: Int = 0,
     val platformerHighScore: Int = 0,
     val platformerLevel: Int = 1,
-    val selectedGameMode: ArcadeGameMode = ArcadeGameMode.PLATFORMER
-)
+    val roadRashHighScore: Int = 0,
+    val roadRashLevel: Int = 1,
+    val selectedGameMode: ArcadeGameMode = ArcadeGameMode.PLATFORMER,
+    val isAdFreeSubscribed: Boolean = false,
+    val upiPassExpiresAtMs: Long = 0L
+) {
+    val isUpiPassActive: Boolean
+        get() = upiPassExpiresAtMs > System.currentTimeMillis()
+}
 
 data class SecurityBackupSnapshot(
     val pinHash: String?,
@@ -49,8 +59,11 @@ data class SecurityBackupSnapshot(
     val defaultPlaybackSpeed: Float,
     val candyHighScore: Int,
     val candyLevel: Int,
+    val candyCarriedMoves: Int,
     val platformerHighScore: Int,
     val platformerLevel: Int,
+    val roadRashHighScore: Int,
+    val roadRashLevel: Int,
     val selectedGameMode: String
 )
 
@@ -66,9 +79,14 @@ class SecurityPreferences(private val context: Context) {
         val DEFAULT_SPEED = floatPreferencesKey("default_playback_speed")
         val CANDY_HIGH_SCORE = intPreferencesKey("candy_high_score")
         val CANDY_LEVEL = intPreferencesKey("candy_level")
+        val CANDY_CARRIED_MOVES = intPreferencesKey("candy_carried_moves")
         val PLATFORMER_HIGH_SCORE = intPreferencesKey("platformer_high_score")
         val PLATFORMER_LEVEL = intPreferencesKey("platformer_level")
+        val ROADRASH_HIGH_SCORE = intPreferencesKey("roadrash_high_score")
+        val ROADRASH_LEVEL = intPreferencesKey("roadrash_level")
         val SELECTED_GAME_MODE = stringPreferencesKey("selected_game_mode")
+        val IS_AD_FREE = booleanPreferencesKey("is_ad_free_subscribed")
+        val UPI_PASS_EXPIRES_AT_MS = longPreferencesKey("upi_pass_expires_at_ms")
     }
 
     val settingsFlow: Flow<VaultSecuritySettings> = context.securityDataStore.data.map { prefs ->
@@ -83,21 +101,33 @@ class SecurityPreferences(private val context: Context) {
             defaultPlaybackSpeed = prefs[Keys.DEFAULT_SPEED] ?: 1.0f,
             candyHighScore = prefs[Keys.CANDY_HIGH_SCORE] ?: 0,
             candyLevel = prefs[Keys.CANDY_LEVEL] ?: 1,
+            candyCarriedMoves = prefs[Keys.CANDY_CARRIED_MOVES] ?: 0,
             platformerHighScore = prefs[Keys.PLATFORMER_HIGH_SCORE] ?: 0,
             platformerLevel = prefs[Keys.PLATFORMER_LEVEL] ?: 1,
+            roadRashHighScore = prefs[Keys.ROADRASH_HIGH_SCORE] ?: 0,
+            roadRashLevel = prefs[Keys.ROADRASH_LEVEL] ?: 1,
             selectedGameMode = runCatching { ArcadeGameMode.valueOf(modeStr) }
-                .getOrDefault(ArcadeGameMode.PLATFORMER)
+                .getOrDefault(ArcadeGameMode.PLATFORMER),
+            isAdFreeSubscribed = prefs[Keys.IS_AD_FREE] ?: false,
+            upiPassExpiresAtMs = prefs[Keys.UPI_PASS_EXPIRES_AT_MS] ?: 0L
         )
     }
 
-    suspend fun saveCandyProgress(score: Int, level: Int) {
+    suspend fun saveCandyProgress(score: Int, level: Int, carriedMoves: Int = 0) {
         context.securityDataStore.edit { prefs ->
             val prevHigh = prefs[Keys.CANDY_HIGH_SCORE] ?: 0
             if (score > prevHigh) {
                 prefs[Keys.CANDY_HIGH_SCORE] = score
             }
             val prevLevel = prefs[Keys.CANDY_LEVEL] ?: 1
-            prefs[Keys.CANDY_LEVEL] = maxOf(prevLevel, level).coerceAtLeast(1)
+            val safeLevel = level.coerceAtLeast(1)
+            if (safeLevel > prevLevel) {
+                prefs[Keys.CANDY_LEVEL] = safeLevel
+                prefs[Keys.CANDY_CARRIED_MOVES] = carriedMoves.coerceAtLeast(0)
+            } else {
+                prefs[Keys.CANDY_LEVEL] = prevLevel
+                prefs[Keys.CANDY_CARRIED_MOVES] = carriedMoves.coerceAtLeast(0)
+            }
         }
     }
 
@@ -112,8 +142,28 @@ class SecurityPreferences(private val context: Context) {
         }
     }
 
+    suspend fun saveRoadRashProgress(score: Int, level: Int) {
+        context.securityDataStore.edit { prefs ->
+            val prevHigh = prefs[Keys.ROADRASH_HIGH_SCORE] ?: 0
+            if (score > prevHigh) {
+                prefs[Keys.ROADRASH_HIGH_SCORE] = score
+            }
+            val prevLevel = prefs[Keys.ROADRASH_LEVEL] ?: 1
+            prefs[Keys.ROADRASH_LEVEL] = maxOf(prevLevel, level).coerceAtLeast(1)
+        }
+    }
+
     suspend fun setSelectedGameMode(mode: ArcadeGameMode) {
         context.securityDataStore.edit { it[Keys.SELECTED_GAME_MODE] = mode.name }
+    }
+
+    suspend fun activateUpiMonthlyPass(nowMs: Long = System.currentTimeMillis()) {
+        val thirtyDaysMs = 30L * 24L * 60L * 60L * 1000L
+        context.securityDataStore.edit { prefs ->
+            val existingEnd = prefs[Keys.UPI_PASS_EXPIRES_AT_MS] ?: 0L
+            val base = maxOf(nowMs, existingEnd)
+            prefs[Keys.UPI_PASS_EXPIRES_AT_MS] = base + thirtyDaysMs
+        }
     }
 
     suspend fun exportBackupSnapshot(): SecurityBackupSnapshot {
@@ -128,8 +178,11 @@ class SecurityPreferences(private val context: Context) {
             defaultPlaybackSpeed = prefs[Keys.DEFAULT_SPEED] ?: 1.0f,
             candyHighScore = prefs[Keys.CANDY_HIGH_SCORE] ?: 0,
             candyLevel = prefs[Keys.CANDY_LEVEL] ?: 1,
+            candyCarriedMoves = prefs[Keys.CANDY_CARRIED_MOVES] ?: 0,
             platformerHighScore = prefs[Keys.PLATFORMER_HIGH_SCORE] ?: 0,
             platformerLevel = prefs[Keys.PLATFORMER_LEVEL] ?: 1,
+            roadRashHighScore = prefs[Keys.ROADRASH_HIGH_SCORE] ?: 0,
+            roadRashLevel = prefs[Keys.ROADRASH_LEVEL] ?: 1,
             selectedGameMode = prefs[Keys.SELECTED_GAME_MODE] ?: ArcadeGameMode.PLATFORMER.name
         )
     }
@@ -147,8 +200,11 @@ class SecurityPreferences(private val context: Context) {
             prefs[Keys.DEFAULT_SPEED] = snapshot.defaultPlaybackSpeed
             prefs[Keys.CANDY_HIGH_SCORE] = maxOf(prefs[Keys.CANDY_HIGH_SCORE] ?: 0, snapshot.candyHighScore)
             prefs[Keys.CANDY_LEVEL] = maxOf(prefs[Keys.CANDY_LEVEL] ?: 1, snapshot.candyLevel)
+            prefs[Keys.CANDY_CARRIED_MOVES] = maxOf(prefs[Keys.CANDY_CARRIED_MOVES] ?: 0, snapshot.candyCarriedMoves)
             prefs[Keys.PLATFORMER_HIGH_SCORE] = maxOf(prefs[Keys.PLATFORMER_HIGH_SCORE] ?: 0, snapshot.platformerHighScore)
             prefs[Keys.PLATFORMER_LEVEL] = maxOf(prefs[Keys.PLATFORMER_LEVEL] ?: 1, snapshot.platformerLevel)
+            prefs[Keys.ROADRASH_HIGH_SCORE] = maxOf(prefs[Keys.ROADRASH_HIGH_SCORE] ?: 0, snapshot.roadRashHighScore)
+            prefs[Keys.ROADRASH_LEVEL] = maxOf(prefs[Keys.ROADRASH_LEVEL] ?: 1, snapshot.roadRashLevel)
             prefs[Keys.SELECTED_GAME_MODE] = snapshot.selectedGameMode
         }
     }
@@ -189,6 +245,10 @@ class SecurityPreferences(private val context: Context) {
 
     suspend fun setDefaultPlaybackSpeed(speed: Float) {
         context.securityDataStore.edit { it[Keys.DEFAULT_SPEED] = speed }
+    }
+
+    suspend fun setAdFreeSubscribed(subscribed: Boolean) {
+        context.securityDataStore.edit { it[Keys.IS_AD_FREE] = subscribed }
     }
 
     private fun sha256(pin: String, salt: String): String {

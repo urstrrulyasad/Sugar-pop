@@ -102,6 +102,8 @@ import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import com.example.data.VaultAlbumEntity
 import com.example.data.VaultMediaEntity
+import com.example.monetization.VaultAdManager
+import com.example.monetization.VaultBannerAd
 import com.example.ui.components.MediaInfoBottomSheet
 import com.example.util.formatDuration
 import com.example.util.formatResolution
@@ -130,7 +132,11 @@ fun VideoPlayerScreen(
     onSavePosition: (mediaId: String, positionMs: Long) -> Unit,
     onCaptureFrameSnapshot: (VaultMediaEntity, Long) -> Unit,
     onRenameMedia: (String, String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    isAdFree: Boolean = false,
+    priceLabel: String = "₹50 / month",
+    onOpenAdFreeOffer: () -> Unit = {},
+    onPrepareForAd: () -> Unit = {}
 ) {
     if (videos.isEmpty()) {
         onBack()
@@ -233,9 +239,19 @@ fun VideoPlayerScreen(
         }
     }
 
+    var isExiting by remember { mutableStateOf(false) }
     val exitPlayer: () -> Unit = {
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        onBack()
+        if (!isExiting) {
+            isExiting = true
+            exoPlayer.pause()
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            VaultAdManager.maybeShowInterstitial(
+                activity = activity,
+                isAdFree = isAdFree,
+                onBeforeAd = onPrepareForAd,
+                onComplete = onBack
+            )
+        }
     }
 
     BackHandler(onBack = exitPlayer)
@@ -1012,6 +1028,16 @@ fun VideoPlayerScreen(
                             }
                         )
                     }
+
+                    VaultBannerAd(
+                        isAdFree = isAdFree,
+                        priceLabel = priceLabel,
+                        onUpgradeClick = {
+                            exoPlayer.pause()
+                            onOpenAdFreeOffer()
+                        },
+                        darkOverlay = true
+                    )
                 }
             }
         }

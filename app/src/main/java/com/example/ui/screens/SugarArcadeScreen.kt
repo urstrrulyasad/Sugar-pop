@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.TwoWheeler
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,10 +59,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.ArcadeGameMode
 import com.example.data.VaultSecuritySettings
@@ -73,9 +77,13 @@ private val ArcadeAccentPink = Color(0xFFFF4F8B)
 @Composable
 fun SugarArcadeScreen(
     securitySettings: VaultSecuritySettings,
-    onSaveCandyProgress: (score: Int, level: Int) -> Unit,
+    isMonetizationEnabled: Boolean,
+    isPremiumUnlocked: Boolean,
+    onSaveCandyProgress: (score: Int, level: Int, carriedMoves: Int) -> Unit,
     onSavePlatformerProgress: (score: Int, level: Int) -> Unit,
+    onSaveRoadRashProgress: (score: Int, level: Int) -> Unit,
     onSelectGameMode: (ArcadeGameMode) -> Unit,
+    onOpenPremiumOffer: () -> Unit,
     onOpenSecretVault: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -100,9 +108,9 @@ fun SugarArcadeScreen(
                 .widthIn(max = 920.dp)
                 .align(Alignment.Center)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Shared Top Header: Long-press "Sugar Pop" badge to unlock Secret Vault + Game Mode Toggle
+            // Top Bar: Long-press "Sugar Pop" to unlock Secret Vault + optional Go Pro chip (Release only) + Help/Restart
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -149,35 +157,38 @@ fun SugarArcadeScreen(
                     }
                 }
 
-                // Dual Game Switcher Pill (2.5D Platformer <-> Match-3)
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color.Black.copy(alpha = 0.35f),
-                    modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(50))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ArcadeModeChip(
-                            selected = activeMode == ArcadeGameMode.PLATFORMER,
-                            label = "2.5D Run",
-                            icon = Icons.Rounded.DirectionsRun,
-                            tag = "arcade_switch_platformer",
-                            onClick = { onSelectGameMode(ArcadeGameMode.PLATFORMER) }
-                        )
-                        ArcadeModeChip(
-                            selected = activeMode == ArcadeGameMode.MATCH3,
-                            label = "Match-3",
-                            icon = Icons.Rounded.GridView,
-                            tag = "arcade_switch_match3",
-                            onClick = { onSelectGameMode(ArcadeGameMode.MATCH3) }
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isMonetizationEnabled && !isPremiumUnlocked) {
+                        Surface(
+                            onClick = onOpenPremiumOffer,
+                            shape = RoundedCornerShape(50),
+                            color = ArcadeAccentGold.copy(alpha = 0.2f),
+                            modifier = Modifier
+                                .border(1.dp, ArcadeAccentGold.copy(alpha = 0.65f), RoundedCornerShape(50))
+                                .padding(end = 2.dp)
+                                .testTag("arcade_go_pro_chip")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WorkspacePremium,
+                                    contentDescription = "Upgrade to Premium",
+                                    tint = ArcadeAccentGold,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "₹50 Pro",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ArcadeAccentGold,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
                     }
-                }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                     IconButton(
                         onClick = { showRulesDialog = true },
                         modifier = Modifier.testTag("game_help_btn")
@@ -198,6 +209,48 @@ fun SugarArcadeScreen(
                             tint = Color.White.copy(alpha = 0.85f)
                         )
                     }
+                }
+            }
+
+            // 3-Game Switcher Pill (2.5D Run | Match-3 | Road Rush)
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.Black.copy(alpha = 0.35f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ArcadeModeChip(
+                        selected = activeMode == ArcadeGameMode.PLATFORMER,
+                        label = "2.5D Run",
+                        icon = Icons.Rounded.DirectionsRun,
+                        tag = "arcade_switch_platformer",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSelectGameMode(ArcadeGameMode.PLATFORMER) }
+                    )
+                    ArcadeModeChip(
+                        selected = activeMode == ArcadeGameMode.MATCH3,
+                        label = "Match-3",
+                        icon = Icons.Rounded.GridView,
+                        tag = "arcade_switch_match3",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSelectGameMode(ArcadeGameMode.MATCH3) }
+                    )
+                    ArcadeModeChip(
+                        selected = activeMode == ArcadeGameMode.BIKE_RACE,
+                        label = "Road Rush",
+                        icon = Icons.Rounded.TwoWheeler,
+                        tag = "arcade_switch_roadrash",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSelectGameMode(ArcadeGameMode.BIKE_RACE) }
+                    )
                 }
             }
 
@@ -239,7 +292,7 @@ fun SugarArcadeScreen(
                 }
             }
 
-            // Active Game Canvas
+            // Active Game Viewport
             AnimatedContent(
                 targetState = activeMode,
                 modifier = Modifier.weight(1f),
@@ -262,9 +315,21 @@ fun SugarArcadeScreen(
                     ArcadeGameMode.MATCH3 -> {
                         CandyMatchGameContent(
                             initialLevel = securitySettings.candyLevel,
+                            carriedMoves = securitySettings.candyCarriedMoves,
                             highScore = securitySettings.candyHighScore,
+                            isPremiumUnlocked = isPremiumUnlocked,
                             restartSignal = restartSignal,
+                            onOpenPremiumOffer = onOpenPremiumOffer,
                             onSaveProgress = onSaveCandyProgress
+                        )
+                    }
+                    ArcadeGameMode.BIKE_RACE -> {
+                        RoadRashGameContent(
+                            initialLevel = securitySettings.roadRashLevel,
+                            highScore = securitySettings.roadRashHighScore,
+                            restartSignal = restartSignal,
+                            isExternalDialogOpen = showRulesDialog,
+                            onSaveProgress = onSaveRoadRashProgress
                         )
                     }
                 }
@@ -277,28 +342,34 @@ fun SugarArcadeScreen(
             onDismissRequest = { showRulesDialog = false },
             title = {
                 Text(
-                    if (activeMode == ArcadeGameMode.PLATFORMER) {
-                        "Sugar Pop — 2.5D Run"
-                    } else {
-                        "Sugar Pop — Match-3"
+                    when (activeMode) {
+                        ArcadeGameMode.PLATFORMER -> "Sugar Pop — 2.5D Run"
+                        ArcadeGameMode.MATCH3 -> "Sugar Pop — Match-3"
+                        ArcadeGameMode.BIKE_RACE -> "Sugar Pop — Road Rush 2.5D"
                     }
                 )
             },
             text = {
                 Text(
-                    if (activeMode == ArcadeGameMode.PLATFORMER) {
-                        "• Hold ◀ / ▶ to run and hold DASH (⚡) for fast long jumps.\n" +
-                            "• Tap JUMP for short hops or hold JUMP for full-height leaps.\n" +
-                            "• Bonk ? blocks for Coins, Heart Berries, and Rainbow Stars.\n" +
-                            "• Stomp Jelly Walkers and kick Shell Beetles across platforms!\n\n" +
-                            "Switch between 2.5D Run and Match-3 anytime at the top.\n" +
-                            "Pro Tip: Long-press the \"Sugar Pop\" badge to open your Private Vault."
-                    } else {
-                        "• Swipe or tap two adjacent candies to match 3 or more.\n" +
-                            "• Match 4 creates a Striped Candy; match 5 creates a Color Bomb.\n" +
-                            "• Use Candy Hammer to smash any tile or Shuffle anytime.\n\n" +
-                            "Switch between Match-3 and 2.5D Run anytime at the top.\n" +
-                            "Pro Tip: Long-press the \"Sugar Pop\" badge to open your Private Vault."
+                    when (activeMode) {
+                        ArcadeGameMode.PLATFORMER ->
+                            "• Hold ◀ / ▶ to run and hold DASH (⚡) for fast long jumps.\n" +
+                                "• Tap JUMP for short hops or hold JUMP for full-height leaps.\n" +
+                                "• Bonk ? blocks for Coins, Heart Berries, and Rainbow Stars.\n" +
+                                "• Every 5th level is a HARD challenge!\n\n" +
+                                "Pro Tip: Long-press the \"Sugar Pop\" badge to open your Private Vault."
+                        ArcadeGameMode.MATCH3 ->
+                            "• Match 3 candies to pop, Match 4 for Striped, T/L-shape for Wrapped (pops twice!), and Match 5 for Color Bomb.\n" +
+                                "• Swap any two special candies together (Striped+Wrapped, Color Bomb+Striped, Wrapped+Wrapped, etc.) for mega blasts!\n" +
+                                "• Any unused moves carry forward into your next level.\n" +
+                                "• Every 5th level is a HARD level.\n\n" +
+                                "Pro Tip: Long-press the \"Sugar Pop\" badge to open your Private Vault."
+                        ArcadeGameMode.BIKE_RACE ->
+                            "• Steer by dragging directly on the highway or holding LEFT / RIGHT.\n" +
+                                "• Tap PUNCH ◀ or KICK ▶ when alongside rival bikers to knock them out for +600 pts & extra Nitro!\n" +
+                                "• Hold NITRO (⚡) for blistering 2.5D wheelie speed & dodge cars, trucks, and oil slicks.\n" +
+                                "• Every 5th race is a HARD championship!\n\n" +
+                                "Pro Tip: Long-press the \"Sugar Pop\" badge to open your Private Vault."
                     }
                 )
             },
@@ -313,8 +384,9 @@ fun SugarArcadeScreen(
 private fun ArcadeModeChip(
     selected: Boolean,
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     tag: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val bgColor by animateColorAsState(
@@ -323,13 +395,14 @@ private fun ArcadeModeChip(
         label = "modeChipBg"
     )
     val scale by animateFloatAsState(
-        targetValue = if (selected) 1.03f else 0.96f,
+        targetValue = if (selected) 1.02f else 0.97f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "modeChipScale"
     )
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -337,7 +410,7 @@ private fun ArcadeModeChip(
             .clip(RoundedCornerShape(50))
             .background(bgColor)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 8.dp, vertical = 7.dp)
             .testTag(tag)
     ) {
         Icon(
@@ -351,7 +424,9 @@ private fun ArcadeModeChip(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = Color.White.copy(alpha = if (selected) 1f else 0.8f),
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

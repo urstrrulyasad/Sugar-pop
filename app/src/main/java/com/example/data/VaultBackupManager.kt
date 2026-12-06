@@ -50,8 +50,11 @@ data class BackupSecurityRecord(
     val defaultPlaybackSpeed: Float = 1.0f,
     val candyHighScore: Int = 0,
     val candyLevel: Int = 1,
+    val candyCarriedMoves: Int = 0,
     val platformerHighScore: Int = 0,
     val platformerLevel: Int = 1,
+    val roadRashHighScore: Int = 0,
+    val roadRashLevel: Int = 1,
     val selectedGameMode: String = ArcadeGameMode.PLATFORMER.name
 )
 
@@ -99,8 +102,11 @@ class VaultBackupManager(
                     defaultPlaybackSpeed = sec.defaultPlaybackSpeed,
                     candyHighScore = sec.candyHighScore,
                     candyLevel = sec.candyLevel,
+                    candyCarriedMoves = sec.candyCarriedMoves,
                     platformerHighScore = sec.platformerHighScore,
                     platformerLevel = sec.platformerLevel,
+                    roadRashHighScore = sec.roadRashHighScore,
+                    roadRashLevel = sec.roadRashLevel,
                     selectedGameMode = sec.selectedGameMode
                 ),
                 albums = albums.map { BackupAlbumRecord(it.id, it.name, it.createdAtMs) },
@@ -287,8 +293,11 @@ class VaultBackupManager(
                     defaultPlaybackSpeed = sec.defaultPlaybackSpeed,
                     candyHighScore = sec.candyHighScore,
                     candyLevel = sec.candyLevel,
+                    candyCarriedMoves = sec.candyCarriedMoves,
                     platformerHighScore = sec.platformerHighScore,
                     platformerLevel = sec.platformerLevel,
+                    roadRashHighScore = sec.roadRashHighScore,
+                    roadRashLevel = sec.roadRashLevel,
                     selectedGameMode = sec.selectedGameMode
                 )
             )

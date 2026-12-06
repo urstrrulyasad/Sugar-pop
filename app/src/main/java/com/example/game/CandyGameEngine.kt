@@ -16,6 +16,7 @@ enum class CandySpecial {
     NONE,
     STRIPED_H,
     STRIPED_V,
+    WRAPPED,
     COLOR_BOMB
 }
 
@@ -39,7 +40,9 @@ data class MatchResolutionStep(
     val clearedPositions: Set<GridPos>,
     val pointsEarned: Int,
     val spawnedSpecials: Map<GridPos, CandyCell>,
-    val nextBoardAfterClearAndDrop: List<List<CandyCell>>
+    val nextBoardAfterClearAndDrop: List<List<CandyCell>>,
+    val pendingWrappedPulses: Set<GridPos> = emptySet(),
+    val comboBannerText: String? = null
 )
 
 object CandyGameEngine {
@@ -117,44 +120,170 @@ object CandyGameEngine {
         return mutable.map { it.toList() }
     }
 
+    fun isSpecialComboSwap(board: List<List<CandyCell>>, a: GridPos, b: GridPos): Boolean {
+        val sa = board[a.row][a.col].special
+        val sb = board[b.row][b.col].special
+        if (sa == CandySpecial.COLOR_BOMB || sb == CandySpecial.COLOR_BOMB) return true
+        return sa != CandySpecial.NONE && sb != CandySpecial.NONE
+    }
+
     fun isColorBombSwap(board: List<List<CandyCell>>, a: GridPos, b: GridPos): Boolean {
         return board[a.row][a.col].special == CandySpecial.COLOR_BOMB ||
             board[b.row][b.col].special == CandySpecial.COLOR_BOMB
     }
 
-    fun resolveColorBombSwap(
+    fun resolveSpecialComboSwap(
         board: List<List<CandyCell>>,
         a: GridPos,
         b: GridPos
     ): MatchResolutionStep {
         val cellA = board[a.row][a.col]
         val cellB = board[b.row][b.col]
-        val cleared = mutableSetOf(a, b)
-        if (cellA.special == CandySpecial.COLOR_BOMB && cellB.special == CandySpecial.COLOR_BOMB) {
-            for (r in 0 until BOARD_SIZE) {
-                for (c in 0 until BOARD_SIZE) {
-                    cleared += GridPos(r, c)
+        val specA = cellA.special
+        val specB = cellB.special
+        val anchor = b
+
+        // 1. Color Bomb + Color Bomb -> Full Board Wipe
+        if (specA == CandySpecial.COLOR_BOMB && specB == CandySpecial.COLOR_BOMB) {
+            val all = buildSet {
+                for (r in 0 until BOARD_SIZE) {
+                    for (c in 0 until BOARD_SIZE) add(GridPos(r, c))
                 }
             }
-        } else {
-            val targetType = if (cellA.special == CandySpecial.COLOR_BOMB) cellB.type else cellA.type
+            val nextBoard = clearAndDrop(board, all, emptyMap())
+            return MatchResolutionStep(
+                clearedPositions = all,
+                pointsEarned = all.size * 120,
+                spawnedSpecials = emptyMap(),
+                nextBoardAfterClearAndDrop = nextBoard,
+                comboBannerText = "MEGA COLOR SUPERNOVA!"
+            )
+        }
+
+        // 2. Color Bomb + Any Candy (Regular, Striped, or Wrapped)
+        if (specA == CandySpecial.COLOR_BOMB || specB == CandySpecial.COLOR_BOMB) {
+            val partner = if (specA == CandySpecial.COLOR_BOMB) cellB else cellA
+            val bombPos = if (specA == CandySpecial.COLOR_BOMB) a else b
+            val targetType = partner.type
+            val transformedBoard = board.map { it.toMutableList() }
+            val initialCleared = mutableSetOf(bombPos)
+
             for (r in 0 until BOARD_SIZE) {
                 for (c in 0 until BOARD_SIZE) {
-                    if (board[r][c].type == targetType) {
-                        cleared += GridPos(r, c)
+                    if (transformedBoard[r][c].type == targetType) {
+                        val pos = GridPos(r, c)
+                        initialCleared += pos
+                        when (partner.special) {
+                            CandySpecial.STRIPED_H, CandySpecial.STRIPED_V -> {
+                                val altSpecial = if ((r + c) % 2 == 0) {
+                                    CandySpecial.STRIPED_H
+                                } else {
+                                    CandySpecial.STRIPED_V
+                                }
+                                transformedBoard[r][c] = transformedBoard[r][c].copy(special = altSpecial)
+                            }
+                            CandySpecial.WRAPPED -> {
+                                transformedBoard[r][c] = transformedBoard[r][c].copy(special = CandySpecial.WRAPPED)
+                            }
+                            else -> Unit
+                        }
                     }
                 }
             }
+
+            val finalBoardSnapshot = transformedBoard.map { it.toList() }
+            val expansion = expandSpecialClears(finalBoardSnapshot, initialCleared)
+            val nextBoard = clearAndDrop(finalBoardSnapshot, expansion.cleared, emptyMap())
+            val banner = when (partner.special) {
+                CandySpecial.STRIPED_H, CandySpecial.STRIPED_V -> "COLOR + STRIPED FRENZY!"
+                CandySpecial.WRAPPED -> "COLOR + WRAPPED STORM!"
+                else -> "COLOR BLAST!"
+            }
+            return MatchResolutionStep(
+                clearedPositions = expansion.cleared,
+                pointsEarned = expansion.cleared.size * 95,
+                spawnedSpecials = emptyMap(),
+                nextBoardAfterClearAndDrop = nextBoard,
+                pendingWrappedPulses = expansion.wrappedCenters,
+                comboBannerText = banner
+            )
         }
-        val expanded = expandSpecialClears(board, cleared)
-        val nextBoard = clearAndDrop(board, expanded, emptyMap())
+
+        // 3. Wrapped + Wrapped -> 5x5 double blast around anchor
+        if (specA == CandySpecial.WRAPPED && specB == CandySpecial.WRAPPED) {
+            val initial = buildSet {
+                for (dr in -2..2) {
+                    for (dc in -2..2) {
+                        val rr = anchor.row + dr
+                        val cc = anchor.col + dc
+                        if (rr in 0 until BOARD_SIZE && cc in 0 until BOARD_SIZE) {
+                            add(GridPos(rr, cc))
+                        }
+                    }
+                }
+            }
+            val expansion = expandSpecialClears(board, initial, ignoreWrappedAt = setOf(a, b))
+            val nextBoard = clearAndDrop(board, expansion.cleared, emptyMap())
+            return MatchResolutionStep(
+                clearedPositions = expansion.cleared,
+                pointsEarned = expansion.cleared.size * 100,
+                spawnedSpecials = emptyMap(),
+                nextBoardAfterClearAndDrop = nextBoard,
+                pendingWrappedPulses = setOf(anchor) + expansion.wrappedCenters,
+                comboBannerText = "DOUBLE WRAPPED BLAST!"
+            )
+        }
+
+        // 4. Striped + Wrapped -> Giant 3-row + 3-column Cross Blast
+        if ((specA == CandySpecial.WRAPPED && (specB == CandySpecial.STRIPED_H || specB == CandySpecial.STRIPED_V)) ||
+            (specB == CandySpecial.WRAPPED && (specA == CandySpecial.STRIPED_H || specA == CandySpecial.STRIPED_V))
+        ) {
+            val initial = mutableSetOf<GridPos>()
+            for (dr in -1..1) {
+                val rr = anchor.row + dr
+                if (rr in 0 until BOARD_SIZE) {
+                    for (c in 0 until BOARD_SIZE) initial += GridPos(rr, c)
+                }
+            }
+            for (dc in -1..1) {
+                val cc = anchor.col + dc
+                if (cc in 0 until BOARD_SIZE) {
+                    for (r in 0 until BOARD_SIZE) initial += GridPos(r, cc)
+                }
+            }
+            val expansion = expandSpecialClears(board, initial, ignoreWrappedAt = setOf(a, b))
+            val nextBoard = clearAndDrop(board, expansion.cleared, emptyMap())
+            return MatchResolutionStep(
+                clearedPositions = expansion.cleared,
+                pointsEarned = expansion.cleared.size * 95,
+                spawnedSpecials = emptyMap(),
+                nextBoardAfterClearAndDrop = nextBoard,
+                pendingWrappedPulses = expansion.wrappedCenters,
+                comboBannerText = "GIANT 3×3 CROSS BLAST!"
+            )
+        }
+
+        // 5. Striped + Striped -> Row + Column Cross Blast at anchor
+        val initial = mutableSetOf<GridPos>()
+        for (c in 0 until BOARD_SIZE) initial += GridPos(anchor.row, c)
+        for (r in 0 until BOARD_SIZE) initial += GridPos(r, anchor.col)
+        val expansion = expandSpecialClears(board, initial, ignoreWrappedAt = setOf(a, b))
+        val nextBoard = clearAndDrop(board, expansion.cleared, emptyMap())
         return MatchResolutionStep(
-            clearedPositions = expanded,
-            pointsEarned = expanded.size * 90,
+            clearedPositions = expansion.cleared,
+            pointsEarned = expansion.cleared.size * 90,
             spawnedSpecials = emptyMap(),
-            nextBoardAfterClearAndDrop = nextBoard
+            nextBoardAfterClearAndDrop = nextBoard,
+            pendingWrappedPulses = expansion.wrappedCenters,
+            comboBannerText = "CROSS STRIPE BLAST!"
         )
     }
+
+    fun resolveColorBombSwap(
+        board: List<List<CandyCell>>,
+        a: GridPos,
+        b: GridPos
+    ): MatchResolutionStep = resolveSpecialComboSwap(board, a, b)
 
     fun resolveMatches(
         board: List<List<CandyCell>>,
@@ -165,52 +294,125 @@ object CandyGameEngine {
         val runs = findMatchRuns(board)
         if (runs.isEmpty()) return null
 
+        val clusters = groupMatchClusters(runs)
         val matchedCells = mutableSetOf<GridPos>()
         val spawnedSpecials = mutableMapOf<GridPos, CandyCell>()
 
-        for (run in runs) {
-            matchedCells += run.positions
-            if (run.positions.size >= 5) {
-                val pivot = listOfNotNull(preferredPivotA, preferredPivotB)
-                    .firstOrNull { it in run.positions } ?: run.positions[run.positions.size / 2]
-                spawnedSpecials[pivot] = CandyCell(
-                    id = nextId(),
-                    type = run.type,
-                    special = CandySpecial.COLOR_BOMB
-                )
-            } else if (run.positions.size == 4) {
-                val pivot = listOfNotNull(preferredPivotA, preferredPivotB)
-                    .firstOrNull { it in run.positions } ?: run.positions[1]
-                val special = if (run.isHorizontal) CandySpecial.STRIPED_V else CandySpecial.STRIPED_H
-                spawnedSpecials[pivot] = CandyCell(
-                    id = nextId(),
-                    type = run.type,
-                    special = special
-                )
+        for (cluster in clusters) {
+            matchedCells += cluster.positions
+            val maxH = cluster.horizontalRuns.maxOfOrNull { it.positions.size } ?: 0
+            val maxV = cluster.verticalRuns.maxOfOrNull { it.positions.size } ?: 0
+            val hasIntersection = cluster.horizontalRuns.isNotEmpty() && cluster.verticalRuns.isNotEmpty()
+
+            val hSet = cluster.horizontalRuns.flatMap { it.positions }.toSet()
+            val vSet = cluster.verticalRuns.flatMap { it.positions }.toSet()
+            val intersections = hSet.intersect(vSet)
+
+            val preferred = listOfNotNull(preferredPivotA, preferredPivotB)
+                .firstOrNull { it in cluster.positions }
+
+            when {
+                maxH >= 5 || maxV >= 5 -> {
+                    val longest = (cluster.horizontalRuns + cluster.verticalRuns)
+                        .maxByOrNull { it.positions.size }!!
+                    val pivot = preferred ?: longest.positions[longest.positions.size / 2]
+                    spawnedSpecials[pivot] = CandyCell(
+                        id = nextId(),
+                        type = cluster.type,
+                        special = CandySpecial.COLOR_BOMB
+                    )
+                }
+
+                hasIntersection -> {
+                    val pivot = preferred ?: intersections.firstOrNull() ?: cluster.positions.first()
+                    spawnedSpecials[pivot] = CandyCell(
+                        id = nextId(),
+                        type = cluster.type,
+                        special = CandySpecial.WRAPPED
+                    )
+                }
+
+                maxH == 4 -> {
+                    val run = cluster.horizontalRuns.first { it.positions.size == 4 }
+                    val pivot = preferred ?: run.positions[1]
+                    spawnedSpecials[pivot] = CandyCell(
+                        id = nextId(),
+                        type = cluster.type,
+                        special = CandySpecial.STRIPED_V
+                    )
+                }
+
+                maxV == 4 -> {
+                    val run = cluster.verticalRuns.first { it.positions.size == 4 }
+                    val pivot = preferred ?: run.positions[1]
+                    spawnedSpecials[pivot] = CandyCell(
+                        id = nextId(),
+                        type = cluster.type,
+                        special = CandySpecial.STRIPED_H
+                    )
+                }
             }
         }
 
-        val finalCleared = expandSpecialClears(board, matchedCells)
+        // If a newly matched cell already held a special at the exact spawn slot, we still allow the old special
+        // to trigger BEFORE placing the new special, matching Candy Crush chain behavior!
+        val expansion = expandSpecialClears(board, matchedCells)
+        val finalCleared = expansion.cleared
         val effectiveCleared = finalCleared - spawnedSpecials.keys
-        val points = (effectiveCleared.size * 60 + spawnedSpecials.size * 120) * comboMultiplier
+        val points = (effectiveCleared.size * 60 + spawnedSpecials.size * 140) * comboMultiplier
         val nextBoard = clearAndDrop(board, finalCleared, spawnedSpecials)
 
         return MatchResolutionStep(
             clearedPositions = finalCleared,
             pointsEarned = points,
             spawnedSpecials = spawnedSpecials,
-            nextBoardAfterClearAndDrop = nextBoard
+            nextBoardAfterClearAndDrop = nextBoard,
+            pendingWrappedPulses = expansion.wrappedCenters - spawnedSpecials.keys
+        )
+    }
+
+    /**
+     * Triggers the authentic Candy Crush second 3x3 detonation for Wrapped candies after gravity drop.
+     */
+    fun resolveWrappedSecondPulse(
+        board: List<List<CandyCell>>,
+        pulseCenters: Set<GridPos>,
+        comboMultiplier: Int = 2
+    ): MatchResolutionStep? {
+        if (pulseCenters.isEmpty()) return null
+        val initial = mutableSetOf<GridPos>()
+        for (center in pulseCenters) {
+            for (dr in -1..1) {
+                for (dc in -1..1) {
+                    val rr = center.row + dr
+                    val cc = center.col + dc
+                    if (rr in 0 until BOARD_SIZE && cc in 0 until BOARD_SIZE) {
+                        initial += GridPos(rr, cc)
+                    }
+                }
+            }
+        }
+        val expansion = expandSpecialClears(board, initial)
+        val nextBoard = clearAndDrop(board, expansion.cleared, emptyMap())
+        return MatchResolutionStep(
+            clearedPositions = expansion.cleared,
+            pointsEarned = expansion.cleared.size * 75 * comboMultiplier,
+            spawnedSpecials = emptyMap(),
+            nextBoardAfterClearAndDrop = nextBoard,
+            pendingWrappedPulses = expansion.wrappedCenters,
+            comboBannerText = "WRAPPED SECOND POP!"
         )
     }
 
     fun smashSingleCell(board: List<List<CandyCell>>, target: GridPos): MatchResolutionStep {
-        val expanded = expandSpecialClears(board, setOf(target))
-        val nextBoard = clearAndDrop(board, expanded, emptyMap())
+        val expansion = expandSpecialClears(board, setOf(target))
+        val nextBoard = clearAndDrop(board, expansion.cleared, emptyMap())
         return MatchResolutionStep(
-            clearedPositions = expanded,
-            pointsEarned = expanded.size * 80,
+            clearedPositions = expansion.cleared,
+            pointsEarned = expansion.cleared.size * 80,
             spawnedSpecials = emptyMap(),
-            nextBoardAfterClearAndDrop = nextBoard
+            nextBoardAfterClearAndDrop = nextBoard,
+            pendingWrappedPulses = expansion.wrappedCenters
         )
     }
 
@@ -235,23 +437,33 @@ object CandyGameEngine {
         for (r in 0 until BOARD_SIZE) {
             for (c in 0 until BOARD_SIZE) {
                 if (board[r][c].special == CandySpecial.COLOR_BOMB) return true
-                if (c + 1 < BOARD_SIZE && grid[r][c] != grid[r][c + 1]) {
-                    val tmp = grid[r][c]
-                    grid[r][c] = grid[r][c + 1]
-                    grid[r][c + 1] = tmp
-                    val match = hasMatchAt(r, c) || hasMatchAt(r, c + 1)
-                    grid[r][c + 1] = grid[r][c]
-                    grid[r][c] = tmp
-                    if (match) return true
+                if (c + 1 < BOARD_SIZE) {
+                    if (board[r][c].special != CandySpecial.NONE && board[r][c + 1].special != CandySpecial.NONE) {
+                        return true
+                    }
+                    if (grid[r][c] != grid[r][c + 1]) {
+                        val tmp = grid[r][c]
+                        grid[r][c] = grid[r][c + 1]
+                        grid[r][c + 1] = tmp
+                        val match = hasMatchAt(r, c) || hasMatchAt(r, c + 1)
+                        grid[r][c + 1] = grid[r][c]
+                        grid[r][c] = tmp
+                        if (match) return true
+                    }
                 }
-                if (r + 1 < BOARD_SIZE && grid[r][c] != grid[r + 1][c]) {
-                    val tmp = grid[r][c]
-                    grid[r][c] = grid[r + 1][c]
-                    grid[r + 1][c] = tmp
-                    val match = hasMatchAt(r, c) || hasMatchAt(r + 1, c)
-                    grid[r + 1][c] = grid[r][c]
-                    grid[r][c] = tmp
-                    if (match) return true
+                if (r + 1 < BOARD_SIZE) {
+                    if (board[r][c].special != CandySpecial.NONE && board[r + 1][c].special != CandySpecial.NONE) {
+                        return true
+                    }
+                    if (grid[r][c] != grid[r + 1][c]) {
+                        val tmp = grid[r][c]
+                        grid[r][c] = grid[r + 1][c]
+                        grid[r + 1][c] = tmp
+                        val match = hasMatchAt(r, c) || hasMatchAt(r + 1, c)
+                        grid[r + 1][c] = grid[r][c]
+                        grid[r][c] = tmp
+                        if (match) return true
+                    }
                 }
             }
         }
@@ -260,7 +472,7 @@ object CandyGameEngine {
 
     fun shuffleBoard(board: List<List<CandyCell>>): List<List<CandyCell>> {
         val types = CandyType.entries
-        repeat(15) {
+        repeat(20) {
             val flat = board.flatten().shuffled().toMutableList()
             val candidate = List(BOARD_SIZE) { r ->
                 List(BOARD_SIZE) { c ->
@@ -276,7 +488,6 @@ object CandyGameEngine {
                 CandyCell(nextId(), types[(r * 2 + c) % types.size])
             }
         }
-        // Guarantee a valid move at (0,0)-(0,1) swap
         fallback[0][0] = CandyCell(nextId(), CandyType.STRAWBERRY)
         fallback[0][1] = CandyCell(nextId(), CandyType.BLUEBERRY)
         fallback[0][2] = CandyCell(nextId(), CandyType.STRAWBERRY)
@@ -289,6 +500,57 @@ object CandyGameEngine {
         val positions: List<GridPos>,
         val isHorizontal: Boolean
     )
+
+    private data class MatchCluster(
+        val type: CandyType,
+        val positions: Set<GridPos>,
+        val horizontalRuns: List<MatchRun>,
+        val verticalRuns: List<MatchRun>
+    )
+
+    private data class ExpansionResult(
+        val cleared: Set<GridPos>,
+        val wrappedCenters: Set<GridPos>
+    )
+
+    private fun groupMatchClusters(runs: List<MatchRun>): List<MatchCluster> {
+        val visited = BooleanArray(runs.size)
+        val clusters = mutableListOf<MatchCluster>()
+
+        for (i in runs.indices) {
+            if (visited[i]) continue
+            visited[i] = true
+            val queue = ArrayDeque<Int>()
+            queue.add(i)
+            val componentRuns = mutableListOf<MatchRun>()
+            val posSet = mutableSetOf<GridPos>()
+
+            while (queue.isNotEmpty()) {
+                val idx = queue.removeFirst()
+                val run = runs[idx]
+                componentRuns += run
+                posSet += run.positions
+
+                for (j in runs.indices) {
+                    if (!visited[j] && runs[j].type == run.type) {
+                        val sharesCell = runs[j].positions.any { it in posSet }
+                        if (sharesCell) {
+                            visited[j] = true
+                            queue.add(j)
+                        }
+                    }
+                }
+            }
+
+            clusters += MatchCluster(
+                type = componentRuns.first().type,
+                positions = posSet,
+                horizontalRuns = componentRuns.filter { it.isHorizontal },
+                verticalRuns = componentRuns.filter { !it.isHorizontal }
+            )
+        }
+        return clusters
+    }
 
     private fun findMatchRuns(board: List<List<CandyCell>>): List<MatchRun> {
         val runs = mutableListOf<MatchRun>()
@@ -321,9 +583,11 @@ object CandyGameEngine {
 
     private fun expandSpecialClears(
         board: List<List<CandyCell>>,
-        initial: Set<GridPos>
-    ): Set<GridPos> {
+        initial: Set<GridPos>,
+        ignoreWrappedAt: Set<GridPos> = emptySet()
+    ): ExpansionResult {
         val cleared = initial.toMutableSet()
+        val wrappedCenters = mutableSetOf<GridPos>()
         val queue = ArrayDeque(initial)
         val processed = mutableSetOf<GridPos>()
 
@@ -343,8 +607,26 @@ object CandyGameEngine {
                         if (cleared.add(next)) queue.add(next)
                     }
                 }
+                CandySpecial.WRAPPED -> {
+                    if (pos !in ignoreWrappedAt) {
+                        wrappedCenters += pos
+                    }
+                    for (dr in -1..1) {
+                        for (dc in -1..1) {
+                            val rr = pos.row + dr
+                            val cc = pos.col + dc
+                            if (rr in 0 until BOARD_SIZE && cc in 0 until BOARD_SIZE) {
+                                val next = GridPos(rr, cc)
+                                if (cleared.add(next)) queue.add(next)
+                            }
+                        }
+                    }
+                }
                 CandySpecial.COLOR_BOMB -> {
-                    val targetType = board[pos.row][pos.col].type
+                    // When hit by a blast, clear the most abundant candy color on the board
+                    val targetType = CandyType.entries.maxByOrNull { candidate ->
+                        board.sumOf { row -> row.count { it.type == candidate } }
+                    } ?: board[pos.row][pos.col].type
                     for (r in 0 until BOARD_SIZE) {
                         for (c in 0 until BOARD_SIZE) {
                             if (board[r][c].type == targetType) {
@@ -357,7 +639,7 @@ object CandyGameEngine {
                 CandySpecial.NONE -> Unit
             }
         }
-        return cleared
+        return ExpansionResult(cleared = cleared, wrappedCenters = wrappedCenters)
     }
 
     private fun clearAndDrop(

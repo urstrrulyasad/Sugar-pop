@@ -20,6 +20,19 @@ android {
     versionCode = System.getenv("CI_VERSION_CODE")?.toIntOrNull() ?: 1
     versionName = System.getenv("CI_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0"
 
+    val admobAppId = System.getenv("ADMOB_APP_ID")?.takeIf { it.isNotBlank() }
+      ?: "ca-app-pub-3940256099942544~3347511713"
+    val admobBannerUnitId = System.getenv("ADMOB_BANNER_UNIT_ID")?.takeIf { it.isNotBlank() }
+      ?: "ca-app-pub-3940256099942544/9214589741"
+    val admobInterstitialUnitId = System.getenv("ADMOB_INTERSTITIAL_UNIT_ID")?.takeIf { it.isNotBlank() }
+      ?: "ca-app-pub-3940256099942544/1033173712"
+
+    resValue("string", "admob_app_id", admobAppId)
+    buildConfigField("String", "ADMOB_BANNER_UNIT_ID", "\"$admobBannerUnitId\"")
+    buildConfigField("String", "ADMOB_INTERSTITIAL_UNIT_ID", "\"$admobInterstitialUnitId\"")
+    buildConfigField("String", "SUBSCRIPTION_PRODUCT_ID", "\"sugar_pop_adfree_monthly\"")
+    buildConfigField("String", "UPI_PAYMENT_ID", "\"9423235708@upi\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -46,11 +59,15 @@ android {
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      buildConfigField("boolean", "MONETIZATION_ENABLED", "true")
+      buildConfigField("boolean", "DEFAULT_PREMIUM_UNLOCKED", "false")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      buildConfigField("boolean", "MONETIZATION_ENABLED", "false")
+      buildConfigField("boolean", "DEFAULT_PREMIUM_UNLOCKED", "true")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
@@ -63,6 +80,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
@@ -120,6 +138,8 @@ dependencies {
   implementation(libs.androidx.media3.ui)
   implementation(libs.androidx.media3.ui.compose)
   implementation(libs.kotlinx.serialization.json)
+  implementation(libs.play.services.ads)
+  implementation(libs.play.billing.ktx)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

@@ -203,7 +203,7 @@ fun DrawScope.drawGlossyCandyAt(
         size = Size(r * 0.6f, r * 0.28f)
     )
 
-    // Animated striped aura + stripes
+    // Animated special candy aura & patterns
     if (cell.special == CandySpecial.STRIPED_H || cell.special == CandySpecial.STRIPED_V) {
         val pulse = 0.55f + 0.35f * sin(shimmerPhase * 4f * PI).toFloat()
         drawCircle(
@@ -211,6 +211,22 @@ fun DrawScope.drawGlossyCandyAt(
             radius = r * 1.08f,
             center = center,
             style = Stroke(width = 2.5f)
+        )
+    } else if (cell.special == CandySpecial.WRAPPED) {
+        val pulse = 0.6f + 0.35f * sin(shimmerPhase * 4f * PI).toFloat()
+        // Outer foil wrapper frame + sparkling wings
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.24f),
+            topLeft = Offset(centerX - r * 1.14f, centerY - r * 0.96f),
+            size = Size(r * 2.28f, r * 1.92f),
+            cornerRadius = CornerRadius(r * 0.38f)
+        )
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.72f * pulse),
+            topLeft = Offset(centerX - r * 1.12f, centerY - r * 0.94f),
+            size = Size(r * 2.24f, r * 1.88f),
+            cornerRadius = CornerRadius(r * 0.36f),
+            style = Stroke(width = (tilePx * 0.055f).coerceAtLeast(2.2f))
         )
     }
 
@@ -238,6 +254,23 @@ fun DrawScope.drawGlossyCandyAt(
                     cap = StrokeCap.Round
                 )
             }
+        }
+        CandySpecial.WRAPPED -> {
+            // Crinkled wrapper highlight diagonal bands
+            drawLine(
+                color = Color.White.copy(alpha = 0.72f),
+                start = Offset(centerX - r * 0.78f, centerY - r * 0.78f),
+                end = Offset(centerX - r * 0.42f, centerY - r * 0.42f),
+                strokeWidth = (tilePx * 0.05f).coerceAtLeast(2f),
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Color.White.copy(alpha = 0.72f),
+                start = Offset(centerX + r * 0.42f, centerY + r * 0.42f),
+                end = Offset(centerX + r * 0.78f, centerY + r * 0.78f),
+                strokeWidth = (tilePx * 0.05f).coerceAtLeast(2f),
+                cap = StrokeCap.Round
+            )
         }
         else -> Unit
     }

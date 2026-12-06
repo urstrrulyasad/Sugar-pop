@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +59,8 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.VaultAlbumEntity
 import com.example.data.VaultMediaEntity
+import com.example.monetization.VaultAdManager
+import com.example.monetization.VaultBannerAd
 import com.example.ui.components.AlbumPickerDialog
 import com.example.ui.components.ConfirmPermanentDeleteDialog
 import com.example.ui.components.MediaInfoBottomSheet
@@ -73,11 +79,26 @@ fun PhotoViewerScreen(
     onCreateAlbumAndMove: (String, String) -> Unit,
     onRenameMedia: (String, String) -> Unit,
     onRestoreToGallery: (VaultMediaEntity, Boolean) -> Unit,
-    onDeletePermanently: (VaultMediaEntity) -> Unit
+    onDeletePermanently: (VaultMediaEntity) -> Unit,
+    isAdFree: Boolean = false,
+    priceLabel: String = "₹50 / month",
+    onOpenAdFreeOffer: () -> Unit = {},
+    onPrepareForAd: () -> Unit = {}
 ) {
     if (photos.isEmpty()) {
         onBack()
         return
+    }
+
+    val context = LocalContext.current
+    val activity = remember(context) { context.findPhotoViewerActivity() }
+
+    LaunchedEffect(initialMediaId, isAdFree) {
+        VaultAdManager.maybeShowInterstitial(
+            activity = activity,
+            isAdFree = isAdFree,
+            onBeforeAd = onPrepareForAd
+        )
     }
 
     val initialIndex = remember(initialMediaId, photos) {
@@ -164,7 +185,7 @@ fun PhotoViewerScreen(
             )
         }
 
-        // Bottom Action Dock
+        // Bottom Action Dock + Vault Banner Ad
         AnimatedVisibility(
             visible = showControls,
             enter = fadeIn(),
@@ -172,61 +193,73 @@ fun PhotoViewerScreen(
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             Surface(
-                color = Color.Black.copy(alpha = 0.72f),
+                color = Color.Black.copy(alpha = 0.78f),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = { onToggleFavorite(currentPhoto) },
-                        modifier = Modifier.testTag("photo_favorite_btn")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (currentPhoto.isFavorite) {
-                                Icons.Rounded.Favorite
-                            } else {
-                                Icons.Rounded.FavoriteBorder
-                            },
-                            contentDescription = "Favorite",
-                            tint = if (currentPhoto.isFavorite) Color(0xFFFF6B8B) else Color.White
-                        )
+                        IconButton(
+                            onClick = { onToggleFavorite(currentPhoto) },
+                            modifier = Modifier.testTag("photo_favorite_btn")
+                        ) {
+                            Icon(
+                                imageVector = if (currentPhoto.isFavorite) {
+                                    Icons.Rounded.Favorite
+                                } else {
+                                    Icons.Rounded.FavoriteBorder
+                                },
+                                contentDescription = "Favorite",
+                                tint = if (currentPhoto.isFavorite) Color(0xFFFF6B8B) else Color.White
+                            )
+                        }
+                        IconButton(
+                            onClick = { showAlbumPicker = true },
+                            modifier = Modifier.testTag("photo_move_album_btn")
+                        ) {
+                            Icon(
+                                Icons.Rounded.DriveFileMove,
+                                contentDescription = "Move to album",
+                                tint = Color.White
+                            )
+                        }
+                        IconButton(
+                            onClick = { showRestoreDialog = true },
+                            modifier = Modifier.testTag("photo_restore_btn")
+                        ) {
+                            Icon(
+                                Icons.Rounded.Restore,
+                                contentDescription = "Restore to gallery",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(
+                            onClick = { showDeleteDialog = true },
+                            modifier = Modifier.testTag("photo_delete_btn")
+                        ) {
+                            Icon(
+                                Icons.Rounded.DeleteForever,
+                                contentDescription = "Delete permanently",
+                                tint = Color(0xFFF87171)
+                            )
+                        }
                     }
-                    IconButton(
-                        onClick = { showAlbumPicker = true },
-                        modifier = Modifier.testTag("photo_move_album_btn")
-                    ) {
-                        Icon(
-                            Icons.Rounded.DriveFileMove,
-                            contentDescription = "Move to album",
-                            tint = Color.White
-                        )
-                    }
-                    IconButton(
-                        onClick = { showRestoreDialog = true },
-                        modifier = Modifier.testTag("photo_restore_btn")
-                    ) {
-                        Icon(
-                            Icons.Rounded.Restore,
-                            contentDescription = "Restore to gallery",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = { showDeleteDialog = true },
-                        modifier = Modifier.testTag("photo_delete_btn")
-                    ) {
-                        Icon(
-                            Icons.Rounded.DeleteForever,
-                            contentDescription = "Delete permanently",
-                            tint = Color(0xFFF87171)
-                        )
-                    }
+
+                    VaultBannerAd(
+                        isAdFree = isAdFree,
+                        priceLabel = priceLabel,
+                        onUpgradeClick = onOpenAdFreeOffer,
+                        darkOverlay = true
+                    )
                 }
             }
         }
@@ -351,4 +384,10 @@ private fun ZoomablePhotoPage(
                 }
         )
     }
+}
+
+private tailrec fun Context.findPhotoViewerActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findPhotoViewerActivity()
+    else -> null
 }

@@ -1,9 +1,12 @@
 package com.example.ui
 
+import android.app.Activity
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.ArcadeGameMode
 import com.example.data.MediaType
 import com.example.data.SecurityPreferences
@@ -14,6 +17,10 @@ import com.example.data.VaultMediaEntity
 import com.example.data.VaultRepository
 import com.example.data.VaultSecuritySettings
 import com.example.data.VaultStorageManager
+import com.example.monetization.BillingUiState
+import com.example.monetization.PlayBillingManager
+import com.example.monetization.UpiPaymentHelper
+import com.example.monetization.UpiPaymentResult
 import com.example.ui.theme.ThemeMode
 import com.example.util.GalleryDeleteHelper
 import com.example.util.OriginalDeleteOutcome
@@ -74,6 +81,12 @@ data class VaultUiState(
     val totalVideos: Int get() = allMedia.count { it.mediaType == MediaType.VIDEO }
     val totalSizeBytes: Long get() = allMedia.sumOf { it.fileSizeBytes }
     val isSelectionMode: Boolean get() = selectedIds.isNotEmpty()
+    val isMonetizationEnabled: Boolean get() = BuildConfig.MONETIZATION_ENABLED
+    val isPremiumUnlocked: Boolean
+        get() = BuildConfig.DEFAULT_PREMIUM_UNLOCKED ||
+            securitySettings.isAdFreeSubscribed ||
+            securitySettings.isUpiPassActive
+    val isAdFreeSubscribed: Boolean get() = isPremiumUnlocked
 }
 
 sealed interface VaultEvent {
@@ -93,6 +106,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         securityPreferences
     )
     val repository = VaultRepository(database.vaultDao(), storage, securityPreferences)
+
+    private val billingManager = PlayBillingManager(
+        context = application,
+        scope = viewModelScope,
+        onSubscriptionChanged = { subscribed ->
+            viewModelScope.launch {
+                securityPreferences.setAdFreeSubscribed(subscribed)
+            }
+        }
+    )
+    val billingState: StateFlow<BillingUiState> = billingManager.state
 
     private val _isVaultOverlayOpen = MutableStateFlow(false)
     private val _lockStatus = MutableStateFlow(LockStatus.LOADING)
@@ -193,6 +217,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
+        billingManager.start()
         viewModelScope.launch {
             val settings = securityPreferences.settingsFlow.first()
             _lockStatus.value = if (settings.hasPinConfigured) {
@@ -201,6 +226,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 LockStatus.SETUP_PIN
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        billingManager.destroy()
     }
 
     // --- PIN Lock Actions ---
@@ -259,15 +289,21 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveCandyProgress(score: Int, level: Int) {
+    fun saveCandyProgress(score: Int, level: Int, carriedMoves: Int = 0) {
         viewModelScope.launch {
-            securityPreferences.saveCandyProgress(score, level)
+            securityPreferences.saveCandyProgress(score, level, carriedMoves)
         }
     }
 
     fun savePlatformerProgress(score: Int, level: Int) {
         viewModelScope.launch {
             securityPreferences.savePlatformerProgress(score, level)
+        }
+    }
+
+    fun saveRoadRashProgress(score: Int, level: Int) {
+        viewModelScope.launch {
+            securityPreferences.saveRoadRashProgress(score, level)
         }
     }
 
@@ -627,6 +663,49 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             _selectedIds.value = emptySet()
             _events.emit(VaultEvent.ShowMessage("All hidden media wiped permanently"))
         }
+    }
+
+    // --- Ad-Free Subscription, UPI (9423235708@upi) & AdMob Lifecycle ---
+    fun launchAdFreeSubscription(activity: Activity?) {
+        billingManager.launchSubscriptionFlow(activity)
+    }
+
+    fun restoreAdFreePurchases() {
+        billingManager.queryActiveSubscriptions(showFeedback = true)
+    }
+
+    fun onUpiPaymentResult(resultCode: Int, data: Intent?) {
+        viewModelScope.launch {
+            when (val res = UpiPaymentHelper.parseActivityResult(resultCode, data)) {
+                is UpiPaymentResult.Success -> {
+                    securityPreferences.activateUpiMonthlyPass()
+                    val msg = "UPI payment confirmed! Premium Pass unlocked for 30 days (Ad-Free + Unlimited Boosters)."
+                    billingManager.setStatusMessage(msg)
+                    _events.emit(VaultEvent.ShowMessage(msg))
+                }
+                is UpiPaymentResult.Pending -> {
+                    billingManager.setStatusMessage(res.message)
+                    _events.emit(VaultEvent.ShowMessage(res.message))
+                }
+                is UpiPaymentResult.Failed -> {
+                    billingManager.setStatusMessage(res.message)
+                }
+                UpiPaymentResult.Cancelled -> {
+                    billingManager.setStatusMessage("UPI payment cancelled.")
+                }
+            }
+        }
+    }
+
+    fun notifyUpiStatus(message: String) {
+        billingManager.setStatusMessage(message)
+        viewModelScope.launch {
+            _events.emit(VaultEvent.ShowMessage(message))
+        }
+    }
+
+    fun prepareForAdActivity() {
+        suppressNextAutoLock = true
     }
 
     private fun applyFilterAndSort(

@@ -35,6 +35,9 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -71,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.MediaType
 import com.example.data.VaultMediaEntity
+import com.example.monetization.VaultBannerAd
 import com.example.ui.MediaFilter
 import com.example.ui.MediaSort
 import com.example.ui.VaultUiState
@@ -97,7 +101,9 @@ fun VaultHomeScreen(
     onCreateAlbumAndMove: (String) -> Unit,
     onRestoreSelected: (List<VaultMediaEntity>, Boolean) -> Unit,
     onDeleteSelected: (List<VaultMediaEntity>) -> Unit,
-    onLockNow: () -> Unit
+    onLockNow: () -> Unit,
+    priceLabel: String = "₹50 / month",
+    onOpenAdFreeOffer: () -> Unit = {}
 ) {
     var searchExpanded by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -300,55 +306,87 @@ fun VaultHomeScreen(
                         modifier = Modifier.testTag("filter_chip_${filter.name.lowercase()}")
                     )
                 }
-            }
-
-            if (uiState.filteredMedia.isEmpty()) {
-                VaultEmptyState(
-                    hasAnyMedia = uiState.allMedia.isNotEmpty(),
-                    onOpenImportSheet = onOpenImportSheet,
-                    onQuickDocumentImport = onQuickDocumentImport,
-                    onResetFilters = {
-                        onFilterChange(MediaFilter.ALL)
-                        onSearchChange("")
+                if (uiState.isMonetizationEnabled && !uiState.isAdFreeSubscribed) {
+                    item {
+                        AssistChip(
+                            onClick = onOpenAdFreeOffer,
+                            label = { Text("Go Ad-Free") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.WorkspacePremium,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                leadingIconContentColor = MaterialTheme.colorScheme.primary,
+                                labelColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("vault_go_adfree_chip")
+                        )
                     }
-                )
-            } else {
-                VaultMediaGrid(
-                    items = uiState.filteredMedia,
-                    selectedIds = uiState.selectedIds,
-                    isSelectionMode = uiState.isSelectionMode,
-                    onItemClick = { item ->
-                        if (uiState.isSelectionMode) {
-                            onToggleSelection(item.id)
-                        } else {
-                            onOpenMedia(item)
-                        }
-                    },
-                    onItemLongClick = { item ->
-                        onToggleSelection(item.id)
-                    },
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 6.dp,
-                        bottom = 96.dp
-                    ),
-                    modifier = Modifier.fillMaxSize()
-                )
+                }
             }
-        }
 
-        if (!uiState.isSelectionMode) {
-            ExtendedFloatingActionButton(
-                onClick = onOpenImportSheet,
-                icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                text = { Text("Hide Media") },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp)
-                    .testTag("hide_media_fab")
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                if (uiState.filteredMedia.isEmpty()) {
+                    VaultEmptyState(
+                        hasAnyMedia = uiState.allMedia.isNotEmpty(),
+                        onOpenImportSheet = onOpenImportSheet,
+                        onQuickDocumentImport = onQuickDocumentImport,
+                        onResetFilters = {
+                            onFilterChange(MediaFilter.ALL)
+                            onSearchChange("")
+                        }
+                    )
+                } else {
+                    VaultMediaGrid(
+                        items = uiState.filteredMedia,
+                        selectedIds = uiState.selectedIds,
+                        isSelectionMode = uiState.isSelectionMode,
+                        onItemClick = { item ->
+                            if (uiState.isSelectionMode) {
+                                onToggleSelection(item.id)
+                            } else {
+                                onOpenMedia(item)
+                            }
+                        },
+                        onItemLongClick = { item ->
+                            onToggleSelection(item.id)
+                        },
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 6.dp,
+                            bottom = 96.dp
+                        ),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                if (!uiState.isSelectionMode) {
+                    ExtendedFloatingActionButton(
+                        onClick = onOpenImportSheet,
+                        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                        text = { Text("Hide Media") },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(16.dp)
+                            .testTag("hide_media_fab")
+                    )
+                }
+            }
+
+            VaultBannerAd(
+                isAdFree = uiState.isAdFreeSubscribed,
+                priceLabel = priceLabel,
+                onUpgradeClick = onOpenAdFreeOffer
             )
         }
     }

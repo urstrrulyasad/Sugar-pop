@@ -77,6 +77,7 @@ import com.example.game.CandyCell
 import com.example.game.CandyGameEngine
 import com.example.game.CandySpecial
 import com.example.game.GridPos
+import com.example.game.MatchResolutionStep
 import com.example.ui.components.CandyRenderScratch
 import com.example.ui.components.candyPrimaryColor
 import com.example.ui.components.drawGlossyCandyAt
@@ -142,9 +143,12 @@ private class CandyFloatingScore(
 @Composable
 fun CandyMatchGameContent(
     initialLevel: Int,
+    carriedMoves: Int,
     highScore: Int,
+    isPremiumUnlocked: Boolean,
     restartSignal: Int,
-    onSaveProgress: (score: Int, level: Int) -> Unit,
+    onOpenPremiumOffer: () -> Unit,
+    onSaveProgress: (score: Int, level: Int, carriedMoves: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -160,8 +164,18 @@ fun CandyMatchGameContent(
         animationSpec = tween(320, easing = FastOutSlowInEasing),
         label = "match3Score"
     )
-    var movesLeft by remember(levelConfig) { mutableIntStateOf(levelConfig.maxMoves) }
-    var hammersLeft by remember(levelConfig) { mutableIntStateOf(3) }
+    var activeCarriedBonus by remember(initialLevel, carriedMoves) {
+        mutableIntStateOf(carriedMoves.coerceAtLeast(0))
+    }
+    var movesLeft by remember(levelConfig) {
+        mutableIntStateOf(levelConfig.maxMoves + activeCarriedBonus)
+    }
+    var hammersLeft by remember(levelConfig) {
+        mutableIntStateOf(if (levelConfig.isHardLevel) 2 else 3)
+    }
+    var shufflesLeft by remember(levelConfig) {
+        mutableIntStateOf(if (levelConfig.isHardLevel) 2 else 3)
+    }
     var isHammerArmed by remember { mutableStateOf(false) }
 
     var selectedPos by remember { mutableStateOf<GridPos?>(null) }
@@ -171,7 +185,6 @@ fun CandyMatchGameContent(
 
     val boardShakeX = remember { Animatable(0f) }
 
-    // Zero-recomposition animation engine backing the single 8x8 board Canvas
     val spriteMotions = remember { HashMap<Long, CandySpriteMotion>(96) }
     val burstParticles = remember { ArrayList<CandyBurstParticle>(128) }
     val shockwaves = remember { ArrayList<CandyShockwave>(32) }
@@ -190,7 +203,6 @@ fun CandyMatchGameContent(
     val levelWon = score >= levelConfig.targetScore && !isAnimating
     val levelLost = movesLeft <= 0 && score < levelConfig.targetScore && !isAnimating
 
-    // Sync target row/col whenever board changes
     LaunchedEffect(board) {
         val activeIds = HashSet<Long>(72)
         for (r in 0 until CandyGameEngine.BOARD_SIZE) {
@@ -215,7 +227,6 @@ fun CandyMatchGameContent(
         spriteMotions.keys.retainAll(activeIds)
     }
 
-    // Single lightweight 60/120fps frame driver that updates Canvas coordinates without recomposing the tree
     LaunchedEffect(Unit) {
         var lastNs = 0L
         while (true) {
@@ -249,12 +260,10 @@ fun CandyMatchGameContent(
                         m.col = m.targetCol
                         m.velCol = 0f
                     }
-                    // Smooth scale-in to 1.0f
                     val alphaScale = 1f - exp(-14f * dt)
                     m.scale += (1f - m.scale) * alphaScale
                 }
 
-                // Step particles
                 var i = burstParticles.size - 1
                 while (i >= 0) {
                     val p = burstParticles[i]
@@ -269,7 +278,6 @@ fun CandyMatchGameContent(
                     i--
                 }
 
-                // Step shockwaves
                 var sIdx = shockwaves.size - 1
                 while (sIdx >= 0) {
                     val sw = shockwaves[sIdx]
@@ -278,7 +286,6 @@ fun CandyMatchGameContent(
                     sIdx--
                 }
 
-                // Step beams
                 var bIdx = beams.size - 1
                 while (bIdx >= 0) {
                     val b = beams[bIdx]
@@ -287,7 +294,6 @@ fun CandyMatchGameContent(
                     bIdx--
                 }
 
-                // Step floating scores
                 var fIdx = floatingScores.size - 1
                 while (fIdx >= 0) {
                     val fx = floatingScores[fIdx]
@@ -302,7 +308,6 @@ fun CandyMatchGameContent(
         }
     }
 
-    // Celebratory confetti shower on Level Clear
     LaunchedEffect(levelWon) {
         if (levelWon) {
             val confettiPalette = listOf(CandyGold, CandyPink, CandyCyan, Color(0xFF69F0AEL.toInt()), Color(0xFFB388FF))
@@ -329,9 +334,10 @@ fun CandyMatchGameContent(
         }
     }
 
-    fun startLevel(targetLevel: Int) {
+    fun startLevel(targetLevel: Int, carryFromPrev: Int) {
         currentLevel = targetLevel.coerceAtLeast(1)
         val cfg = CandyGameEngine.levelConfig(currentLevel)
+        activeCarriedBonus = carryFromPrev.coerceAtLeast(0)
         spriteMotions.clear()
         burstParticles.clear()
         shockwaves.clear()
@@ -339,8 +345,9 @@ fun CandyMatchGameContent(
         floatingScores.clear()
         board = CandyGameEngine.createInitialBoard()
         score = 0
-        movesLeft = cfg.maxMoves
+        movesLeft = cfg.maxMoves + activeCarriedBonus
         hammersLeft = if (cfg.isHardLevel) 2 else 3
+        shufflesLeft = if (cfg.isHardLevel) 2 else 3
         isHammerArmed = false
         selectedPos = null
         clearingCells = emptySet()
@@ -348,7 +355,7 @@ fun CandyMatchGameContent(
     }
 
     LaunchedEffect(restartSignal) {
-        if (restartSignal > 0) startLevel(currentLevel)
+        if (restartSignal > 0) startLevel(currentLevel, 0)
     }
 
     LaunchedEffect(comboBanner) {
@@ -368,7 +375,7 @@ fun CandyMatchGameContent(
 
     fun spawnPopEffects(currentBoard: List<List<CandyCell>>, cleared: Set<GridPos>, pointsEarned: Int) {
         if (cleared.isEmpty()) return
-        for (pos in cleared.take(28)) {
+        for (pos in cleared.take(32)) {
             val cell = currentBoard[pos.row][pos.col]
             val colColor = candyPrimaryColor(cell.type)
             shockwaves.add(CandyShockwave(pos.row + 0.5f, pos.col + 0.5f, colColor))
@@ -399,6 +406,66 @@ fun CandyMatchGameContent(
         floatingScores.add(CandyFloatingScore("+$pointsEarned", avgRow, avgCol))
     }
 
+    suspend fun runCascadeAndWrappedPulses(
+        startBoard: List<List<CandyCell>>,
+        initialWrappedPulses: Set<GridPos>
+    ): List<List<CandyCell>> {
+        var working = startBoard
+        var pendingPulses = initialWrappedPulses
+        var combo = 2
+
+        while (true) {
+            if (pendingPulses.isNotEmpty()) {
+                val pulseStep = CandyGameEngine.resolveWrappedSecondPulse(working, pendingPulses, combo)
+                if (pulseStep != null) {
+                    clearingCells = pulseStep.clearedPositions
+                    score += pulseStep.pointsEarned
+                    comboBanner = pulseStep.comboBannerText ?: "WRAPPED POP!"
+                    triggerBoardShake(9f)
+                    spawnPopEffects(working, pulseStep.clearedPositions, pulseStep.pointsEarned)
+                    delay(190L)
+                    clearingCells = emptySet()
+                    working = pulseStep.nextBoardAfterClearAndDrop
+                    board = working
+                    pendingPulses = pulseStep.pendingWrappedPulses
+                    delay(205L)
+                    combo++
+                    continue
+                }
+            }
+
+            val cascade: MatchResolutionStep = CandyGameEngine.resolveMatches(working, comboMultiplier = combo)
+                ?: break
+            clearingCells = cascade.clearedPositions
+            score += cascade.pointsEarned
+            comboBanner = when {
+                combo >= 4 -> "SUGAR RUSH ×$combo!"
+                combo == 3 -> "DELICIOUS ×3!"
+                else -> "SWEET COMBO ×2!"
+            }
+            triggerBoardShake((5f + combo * 1.8f).coerceAtMost(12f))
+            spawnPopEffects(working, cascade.clearedPositions, cascade.pointsEarned)
+            delay(185L)
+            clearingCells = emptySet()
+            working = cascade.nextBoardAfterClearAndDrop
+            board = working
+            pendingPulses = cascade.pendingWrappedPulses
+            delay(205L)
+            combo++
+        }
+        return working
+    }
+
+    fun persistProgressAfterTurn() {
+        if (score >= levelConfig.targetScore) {
+            val carry = movesLeft.coerceAtLeast(0)
+            onSaveProgress(score, currentLevel + 1, carry)
+        } else {
+            val remainingCarryIfLost = if (movesLeft <= 0) 0 else activeCarriedBonus
+            onSaveProgress(score, currentLevel, remainingCarryIfLost)
+        }
+    }
+
     fun attemptMove(a: GridPos, b: GridPos) {
         if (isAnimating || levelWon || levelLost || movesLeft <= 0) return
         if (!CandyGameEngine.areAdjacent(a, b)) return
@@ -410,12 +477,13 @@ fun CandyMatchGameContent(
             board = working
             delay(175L)
 
-            if (CandyGameEngine.isColorBombSwap(board, a, b)) {
+            val pendingPulses: Set<GridPos>
+            if (CandyGameEngine.isSpecialComboSwap(working, a, b)) {
                 movesLeft--
-                val step = CandyGameEngine.resolveColorBombSwap(working, a, b)
+                val step = CandyGameEngine.resolveSpecialComboSwap(working, a, b)
                 clearingCells = step.clearedPositions
                 score += step.pointsEarned
-                comboBanner = "COLOR BLAST!"
+                comboBanner = step.comboBannerText ?: "SPECIAL BLAST!"
                 triggerBoardShake(10f)
                 spawnPopEffects(working, step.clearedPositions, step.pointsEarned)
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -423,6 +491,7 @@ fun CandyMatchGameContent(
                 clearingCells = emptySet()
                 working = step.nextBoardAfterClearAndDrop
                 board = working
+                pendingPulses = step.pendingWrappedPulses
                 delay(210L)
             } else {
                 val first = CandyGameEngine.resolveMatches(working, a, b, comboMultiplier = 1)
@@ -442,46 +511,31 @@ fun CandyMatchGameContent(
                 clearingCells = emptySet()
                 working = first.nextBoardAfterClearAndDrop
                 board = working
+                pendingPulses = first.pendingWrappedPulses
                 delay(205L)
             }
 
-            var combo = 2
-            while (true) {
-                val cascade = CandyGameEngine.resolveMatches(working, comboMultiplier = combo) ?: break
-                clearingCells = cascade.clearedPositions
-                score += cascade.pointsEarned
-                comboBanner = when {
-                    combo >= 4 -> "SUGAR RUSH ×$combo!"
-                    combo == 3 -> "DELICIOUS ×3!"
-                    else -> "SWEET COMBO ×2!"
-                }
-                triggerBoardShake((5f + combo * 1.8f).coerceAtMost(12f))
-                spawnPopEffects(working, cascade.clearedPositions, cascade.pointsEarned)
-                delay(185L)
-                clearingCells = emptySet()
-                working = cascade.nextBoardAfterClearAndDrop
-                board = working
-                delay(205L)
-                combo++
-            }
+            working = runCascadeAndWrappedPulses(working, pendingPulses)
 
             if (!CandyGameEngine.hasValidMove(working)) {
                 comboBanner = "SHUFFLING..."
                 board = CandyGameEngine.shuffleBoard(working)
             }
 
-            onSaveProgress(score, if (score >= levelConfig.targetScore) currentLevel + 1 else currentLevel)
+            persistProgressAfterTurn()
             isAnimating = false
         }
     }
 
     fun handleTap(pos: GridPos) {
         if (isAnimating || levelWon || levelLost) return
-        if (isHammerArmed && hammersLeft > 0) {
+        if (isHammerArmed && (isPremiumUnlocked || hammersLeft > 0)) {
             scope.launch {
                 isAnimating = true
                 isHammerArmed = false
-                hammersLeft--
+                if (!isPremiumUnlocked) {
+                    hammersLeft--
+                }
                 val step = CandyGameEngine.smashSingleCell(board, pos)
                 clearingCells = step.clearedPositions
                 score += step.pointsEarned
@@ -492,20 +546,12 @@ fun CandyMatchGameContent(
                 var working = step.nextBoardAfterClearAndDrop
                 board = working
                 delay(205L)
-                var combo = 2
-                while (true) {
-                    val cascade = CandyGameEngine.resolveMatches(working, comboMultiplier = combo) ?: break
-                    clearingCells = cascade.clearedPositions
-                    score += cascade.pointsEarned
-                    spawnPopEffects(working, cascade.clearedPositions, cascade.pointsEarned)
-                    delay(185L)
-                    clearingCells = emptySet()
-                    working = cascade.nextBoardAfterClearAndDrop
-                    board = working
-                    delay(205L)
-                    combo++
+                working = runCascadeAndWrappedPulses(working, step.pendingWrappedPulses)
+                if (!CandyGameEngine.hasValidMove(working)) {
+                    comboBanner = "SHUFFLING..."
+                    board = CandyGameEngine.shuffleBoard(working)
                 }
-                onSaveProgress(score, if (score >= levelConfig.targetScore) currentLevel + 1 else currentLevel)
+                persistProgressAfterTurn()
                 isAnimating = false
             }
             return
@@ -575,9 +621,13 @@ fun CandyMatchGameContent(
                             }
                         }
                         Text(
-                            text = "Best: ${maxOf(highScore, animatedScore)}",
+                            text = if (activeCarriedBonus > 0) {
+                                "Best: ${maxOf(highScore, animatedScore)} · +$activeCarriedBonus Carried Moves"
+                            } else {
+                                "Best: ${maxOf(highScore, animatedScore)}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.7f)
+                            color = Color.White.copy(alpha = 0.74f)
                         )
                     }
                     Surface(
@@ -691,13 +741,11 @@ fun CandyMatchGameContent(
                         }
                     }
             ) {
-                // Read canvasTick once inside onDraw so ONLY Canvas redraws at 60/120fps
                 val frame = canvasTick
                 val tilePx = size.width / CandyGameEngine.BOARD_SIZE
                 val shimmerPhase = (animClockSec * 0.45f) % 1f
                 val pulseScale = 1.07f + 0.06f * sin(animClockSec * 6f)
 
-                // 1. Checkerboard background
                 val tileInset = tilePx * 0.05f
                 val cellCorner = CornerRadius(tilePx * 0.16f)
                 for (r in 0 until CandyGameEngine.BOARD_SIZE) {
@@ -726,7 +774,6 @@ fun CandyMatchGameContent(
                     }
                 }
 
-                // 2. Striped candy laser beams
                 for (b in beams) {
                     val t = (b.age / b.duration).coerceIn(0f, 1f)
                     val alpha = (1f - t) * 0.85f
@@ -752,7 +799,6 @@ fun CandyMatchGameContent(
                     }
                 }
 
-                // 3. Candies (all 64 drawn in one fast pass)
                 for (r in 0 until CandyGameEngine.BOARD_SIZE) {
                     for (c in 0 until CandyGameEngine.BOARD_SIZE) {
                         val cell = board[r][c]
@@ -780,7 +826,6 @@ fun CandyMatchGameContent(
                     }
                 }
 
-                // 4. Expanding Shockwaves
                 for (sw in shockwaves) {
                     val t = (sw.age / sw.duration).coerceIn(0f, 1f)
                     val alpha = (1f - t) * 0.75f
@@ -792,7 +837,6 @@ fun CandyMatchGameContent(
                     )
                 }
 
-                // 5. Confetti & Sparkle Burst Particles
                 for (p in burstParticles) {
                     val alpha = (p.life / p.maxLife).coerceIn(0f, 1f)
                     drawCircle(
@@ -802,7 +846,6 @@ fun CandyMatchGameContent(
                     )
                 }
 
-                // 6. Floating Score Popups
                 if (floatingScores.isNotEmpty()) {
                     popupPaint.textSize = tilePx * 0.42f
                     val nc = drawContext.canvas.nativeCanvas
@@ -820,7 +863,7 @@ fun CandyMatchGameContent(
                 if (frame < 0L) Unit
             }
 
-            // Win / Loss Overlay with spring pop-in
+            // Win / Loss Overlay
             androidx.compose.animation.AnimatedVisibility(
                 visible = levelWon || levelLost,
                 enter = fadeIn(tween(220)) + scaleIn(spring(0.68f, Spring.StiffnessMediumLow), initialScale = 0.84f),
@@ -829,7 +872,7 @@ fun CandyMatchGameContent(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.72f)),
+                        .background(Color.Black.copy(alpha = 0.74f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
@@ -858,8 +901,29 @@ fun CandyMatchGameContent(
                             style = MaterialTheme.typography.titleMedium,
                             color = CandyGold
                         )
+                        if (levelWon && movesLeft > 0) {
+                            Surface(
+                                color = CandyGold.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.testTag("match3_carried_moves_badge")
+                            ) {
+                                Text(
+                                    text = "+$movesLeft moves carried forward to Level ${levelConfig.level + 1}!",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CandyGold,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
                         Button(
-                            onClick = { startLevel(if (levelWon) currentLevel + 1 else currentLevel) },
+                            onClick = {
+                                if (levelWon) {
+                                    startLevel(currentLevel + 1, movesLeft)
+                                } else {
+                                    startLevel(currentLevel, 0)
+                                }
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = CandyPink),
                             modifier = Modifier.testTag("match3_continue_btn")
                         ) {
@@ -870,15 +934,29 @@ fun CandyMatchGameContent(
             }
         }
 
-        // Bottom Boosters
+        // Bottom Boosters: Unlimited when Premium/Debug, finite (with Upgrade prompt) in Free Release
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val hammerLabel = when {
+                isHammerArmed -> "Tap Any Candy!"
+                isPremiumUnlocked -> "Hammer (∞)"
+                hammersLeft > 0 -> "Hammer ($hammersLeft)"
+                else -> "Hammer (Go Pro)"
+            }
             Surface(
-                onClick = { if (!isAnimating && hammersLeft > 0) isHammerArmed = !isHammerArmed },
+                onClick = {
+                    if (!isAnimating) {
+                        if (isPremiumUnlocked || hammersLeft > 0) {
+                            isHammerArmed = !isHammerArmed
+                        } else {
+                            onOpenPremiumOffer()
+                        }
+                    }
+                },
                 shape = RoundedCornerShape(16.dp),
                 color = if (isHammerArmed) CandyGold else Color.White.copy(alpha = 0.12f),
                 modifier = Modifier
@@ -898,15 +976,31 @@ fun CandyMatchGameContent(
                     )
                     Spacer(Modifier.size(8.dp))
                     Text(
-                        text = if (isHammerArmed) "Tap Any Candy!" else "Hammer ($hammersLeft)",
+                        text = hammerLabel,
                         color = if (isHammerArmed) Color(0xFF28114E) else Color.White,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
 
+            val shuffleLabel = when {
+                isPremiumUnlocked -> "Shuffle (∞)"
+                shufflesLeft > 0 -> "Shuffle ($shufflesLeft)"
+                else -> "Shuffle (Go Pro)"
+            }
             Surface(
-                onClick = { if (!isAnimating) board = CandyGameEngine.shuffleBoard(board) },
+                onClick = {
+                    if (!isAnimating) {
+                        if (isPremiumUnlocked) {
+                            board = CandyGameEngine.shuffleBoard(board)
+                        } else if (shufflesLeft > 0) {
+                            shufflesLeft--
+                            board = CandyGameEngine.shuffleBoard(board)
+                        } else {
+                            onOpenPremiumOffer()
+                        }
+                    }
+                },
                 shape = RoundedCornerShape(16.dp),
                 color = Color.White.copy(alpha = 0.12f),
                 modifier = Modifier
@@ -921,7 +1015,11 @@ fun CandyMatchGameContent(
                 ) {
                     Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = CandyCyan)
                     Spacer(Modifier.size(8.dp))
-                    Text("Shuffle", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = shuffleLabel,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

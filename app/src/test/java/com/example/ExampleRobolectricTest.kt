@@ -98,9 +98,10 @@ class ExampleRobolectricTest {
         val backupManager = VaultBackupManager(context, dao, storage, prefs)
 
         prefs.savePin("4321")
-        prefs.saveCandyProgress(2400, 3)
+        prefs.saveCandyProgress(2400, 3, carriedMoves = 6)
         prefs.savePlatformerProgress(5100, 4)
-        prefs.setSelectedGameMode(ArcadeGameMode.MATCH3)
+        prefs.saveRoadRashProgress(8900, 5)
+        prefs.setSelectedGameMode(ArcadeGameMode.BIKE_RACE)
 
         val mediaId = "backup_photo_1"
         val vaultFile = storage.vaultFileForId(mediaId)
@@ -145,7 +146,31 @@ class ExampleRobolectricTest {
         assertTrue(prefs.verifyPin("4321"))
         val settings = prefs.settingsFlow.first()
         assertEquals(3, settings.candyLevel)
+        assertEquals(6, settings.candyCarriedMoves)
         assertEquals(4, settings.platformerLevel)
-        assertEquals(ArcadeGameMode.MATCH3, settings.selectedGameMode)
+        assertEquals(5, settings.roadRashLevel)
+        assertEquals(8900, settings.roadRashHighScore)
+        assertEquals(ArcadeGameMode.BIKE_RACE, settings.selectedGameMode)
+    }
+
+    @Test
+    fun securityPreferences_persistsAdFreeSubscriptionAndUpiPassAndDebugBuildFlags() = runTest {
+        val prefs = SecurityPreferences(context)
+        assertFalse(prefs.settingsFlow.first().isAdFreeSubscribed)
+        assertFalse(prefs.settingsFlow.first().isUpiPassActive)
+
+        prefs.setAdFreeSubscribed(true)
+        assertTrue(prefs.settingsFlow.first().isAdFreeSubscribed)
+
+        prefs.activateUpiMonthlyPass(nowMs = System.currentTimeMillis())
+        assertTrue(prefs.settingsFlow.first().isUpiPassActive)
+
+        prefs.setAdFreeSubscribed(false)
+        assertFalse(prefs.settingsFlow.first().isAdFreeSubscribed)
+
+        // Debug APK defaults: monetization/ads disabled and all premium unlocked
+        assertFalse(BuildConfig.MONETIZATION_ENABLED)
+        assertTrue(BuildConfig.DEFAULT_PREMIUM_UNLOCKED)
+        assertEquals("9423235708@upi", BuildConfig.UPI_PAYMENT_ID)
     }
 }

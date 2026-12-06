@@ -1,6 +1,8 @@
 package com.example.ui
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
@@ -43,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -59,6 +62,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.R
 import com.example.data.MediaType
+import com.example.monetization.UpiPaymentHelper
+import com.example.monetization.VaultAdManager
+import com.example.ui.components.AdFreeSubscriptionDialog
 import com.example.ui.components.DeleteOriginalsDialog
 import com.example.ui.components.HideMediaSourceSheet
 import com.example.ui.navigation.VaultRoute
@@ -87,12 +93,20 @@ fun KeepsakeVaultApp(
     onScreenShieldChanged: (Boolean) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val billingState by viewModel.billingState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val context = LocalContext.current
+    val hostActivity = remember(context) { context.findHostActivity() }
 
     var showImportSheet by remember { mutableStateOf(false) }
     var targetAlbumIdForImport by remember { mutableStateOf<String?>(null) }
+    var showAdFreeDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        VaultAdManager.initialize(context)
+    }
 
     // Keep Window FLAG_SECURE in sync with security preference
     LaunchedEffect(uiState.securitySettings.screenShieldEnabled) {
@@ -149,6 +163,12 @@ fun KeepsakeVaultApp(
         if (uri != null) {
             viewModel.restoreVaultBackup(uri)
         }
+    }
+
+    val upiPaymentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        viewModel.onUpiPaymentResult(result.resultCode, result.data)
     }
 
     LaunchedEffect(Unit) {
@@ -209,6 +229,37 @@ fun KeepsakeVaultApp(
             else -> 2
         }
 
+        LaunchedEffect(screenState, uiState.isMonetizationEnabled) {
+            if (!uiState.isMonetizationEnabled) {
+                showAdFreeDialog = false
+            }
+        }
+
+        val launchUpiFlow: () -> Unit = {
+            if (UpiPaymentHelper.hasUpiHandler(context)) {
+                viewModel.prepareForAdActivity()
+                runCatching {
+                    upiPaymentLauncher.launch(UpiPaymentHelper.buildPaymentIntent())
+                }.onFailure {
+                    UpiPaymentHelper.copyUpiIdToClipboard(context)
+                    viewModel.notifyUpiStatus(
+                        "Could not open UPI app. Copied ${UpiPaymentHelper.upiId} — pay ₹50 in any UPI app."
+                    )
+                }
+            } else {
+                UpiPaymentHelper.copyUpiIdToClipboard(context)
+                viewModel.notifyUpiStatus(
+                    "No UPI app found on this device. Copied ${UpiPaymentHelper.upiId} for ₹50 payment."
+                )
+            }
+        }
+
+        val openPremiumOffer: () -> Unit = {
+            if (uiState.isMonetizationEnabled) {
+                showAdFreeDialog = true
+            }
+        }
+
         Crossfade(
             targetState = screenState,
             label = "disguiseVaultCrossfade"
@@ -217,9 +268,13 @@ fun KeepsakeVaultApp(
                 0 -> {
                     SugarArcadeScreen(
                         securitySettings = uiState.securitySettings,
+                        isMonetizationEnabled = uiState.isMonetizationEnabled,
+                        isPremiumUnlocked = uiState.isPremiumUnlocked,
                         onSaveCandyProgress = viewModel::saveCandyProgress,
                         onSavePlatformerProgress = viewModel::savePlatformerProgress,
+                        onSaveRoadRashProgress = viewModel::saveRoadRashProgress,
                         onSelectGameMode = viewModel::setSelectedGameMode,
+                        onOpenPremiumOffer = openPremiumOffer,
                         onOpenSecretVault = viewModel::openSecretVault
                     )
                 }
@@ -422,7 +477,9 @@ fun KeepsakeVaultApp(
                                         },
                                         onRestoreSelected = viewModel::restoreItemsToGallery,
                                         onDeleteSelected = viewModel::deleteItemsPermanently,
-                                        onLockNow = viewModel::lockVaultNow
+                                        onLockNow = viewModel::lockVaultNow,
+                                        priceLabel = billingState.formattedPrice,
+                                        onOpenAdFreeOffer = { showAdFreeDialog = true }
                                     )
                                 }
 
@@ -478,7 +535,10 @@ fun KeepsakeVaultApp(
                                             viewModel.suppressNextAutoLock = true
                                             restoreBackupLauncher.launch(arrayOf("application/zip", "*/*"))
                                         },
-                                        onWipeVault = viewModel::wipeEntireVault
+                                        onWipeVault = viewModel::wipeEntireVault,
+                                        billingState = billingState,
+                                        onOpenAdFreeOffer = { showAdFreeDialog = true },
+                                        onRestoreAdFreePurchases = viewModel::restoreAdFreePurchases
                                     )
                                 }
 
@@ -511,7 +571,11 @@ fun KeepsakeVaultApp(
                                         },
                                         onDeletePermanently = { photo ->
                                             viewModel.deleteItemsPermanently(listOf(photo))
-                                        }
+                                        },
+                                        isAdFree = uiState.isAdFreeSubscribed,
+                                        priceLabel = billingState.formattedPrice,
+                                        onOpenAdFreeOffer = { showAdFreeDialog = true },
+                                        onPrepareForAd = viewModel::prepareForAdActivity
                                     )
                                 }
 
@@ -528,7 +592,11 @@ fun KeepsakeVaultApp(
                                         onSavePosition = viewModel::updatePlaybackPosition,
                                         onCaptureFrameSnapshot = viewModel::captureVideoFrameSnapshot,
                                         onRenameMedia = viewModel::renameMedia,
-                                        onBack = { navController.popBackStack() }
+                                        onBack = { navController.popBackStack() },
+                                        isAdFree = uiState.isAdFreeSubscribed,
+                                        priceLabel = billingState.formattedPrice,
+                                        onOpenAdFreeOffer = { showAdFreeDialog = true },
+                                        onPrepareForAd = viewModel::prepareForAdActivity
                                     )
                                 }
                             }
@@ -556,5 +624,26 @@ fun KeepsakeVaultApp(
                 }
             }
         }
+
+        if (showAdFreeDialog && uiState.isMonetizationEnabled) {
+            AdFreeSubscriptionDialog(
+                billingState = billingState,
+                isAdFreeActive = uiState.isAdFreeSubscribed,
+                onPayWithUpiClick = launchUpiFlow,
+                onCopyUpiIdClick = {
+                    UpiPaymentHelper.copyUpiIdToClipboard(context)
+                    viewModel.notifyUpiStatus("Copied UPI ID: ${UpiPaymentHelper.upiId}")
+                },
+                onSubscribeClick = { viewModel.launchAdFreeSubscription(hostActivity) },
+                onRestoreClick = viewModel::restoreAdFreePurchases,
+                onDismiss = { showAdFreeDialog = false }
+            )
+        }
     }
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
 }
